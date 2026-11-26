@@ -45,7 +45,13 @@
 </div>
 
 <!-- Big-moment banner + edge flash + fly layer (juice, DOM) -->
-<div id="banner" class="hidden"><svg id="banner-svg" viewBox="0 0 400 64" aria-hidden="true"><defs><linearGradient id="bannerGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="10%" stop-color="#ffffff"/><stop offset="28%" stop-color="#ffe98a"/><stop offset="45%" stop-color="#ffd21f"/><stop offset="70%" stop-color="#ffab2e"/><stop offset="100%" stop-color="#ff8a1e"/></linearGradient></defs><text id="banner-text" x="200" y="50" text-anchor="middle" font-family="'Baloo 2','Fredoka',system-ui,sans-serif" font-size="44" font-weight="800" letter-spacing="0.44" fill="url(#bannerGrad)" stroke="#7a3c00" stroke-width="2"></text></svg><span id="banner-badge" class="best-badge big hidden"><img alt="" data-icon="star"><span>NEW BEST</span></span></div>
+<!-- paint-order="stroke" on #banner-text (Nov 26 fix batch): Baloo 2's
+     E/L glyphs are built from overlapping subpaths, and with the default
+     paint order the stroke draws those subpath seams OVER the fill —
+     the "lines inside the text" Dylan kept seeing. Painting the stroke
+     first lets the fill cover the interior seams; the brown outline
+     (outer half of the stroke) is unchanged. -->
+<div id="banner" class="hidden"><svg id="banner-svg" viewBox="0 0 400 64" aria-hidden="true"><defs><linearGradient id="bannerGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="8%" stop-color="#ffffff"/><stop offset="16%" stop-color="#fff9e0"/><stop offset="25%" stop-color="#ffed9e"/><stop offset="33%" stop-color="#ffe366"/><stop offset="41%" stop-color="#ffd930"/><stop offset="50%" stop-color="#ffcb1f"/><stop offset="58%" stop-color="#ffbe22"/><stop offset="66%" stop-color="#ffb12c"/><stop offset="75%" stop-color="#ffa52d"/><stop offset="83%" stop-color="#ff9b28"/><stop offset="91%" stop-color="#ff9123"/><stop offset="100%" stop-color="#ff8a1e"/></linearGradient></defs><text id="banner-text" x="200" y="50" text-anchor="middle" font-family="'Baloo 2','Fredoka',system-ui,sans-serif" font-size="44" font-weight="800" letter-spacing="0.44" fill="url(#bannerGrad)" stroke="#7a3c00" stroke-width="2" paint-order="stroke"></text></svg><span id="banner-badge" class="best-badge big hidden"><img alt="" data-icon="star"><span>NEW BEST</span></span></div>
 <div id="edge-flash"></div>
 <div id="fly-layer"></div>
 

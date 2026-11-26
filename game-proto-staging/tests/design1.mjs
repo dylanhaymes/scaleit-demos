@@ -903,7 +903,7 @@ await test('hero type: text wordmark with smooth blended gradient on home, gold 
   eq(banner.tag, 'text', 'banner text is an SVG <text> (fix13)');
   eq(banner.fill, 'url(#bannerGrad)', 'banner text is filled by the gradient');
   eq(banner.stroke, '#7a3c00', 'banner keeps the brown stroke (separate variable, untouched)');
-  eq(banner.stops.map((s) => s.c).join(','), '#ffffff,#ffe98a,#ffd21f,#ffab2e,#ff8a1e', 'banner gradient stops unchanged');
+  eq(banner.stops.map((s) => s.c).join(','), '#ffffff,#ffffff,#fff9e0,#ffed9e,#ffe366,#ffd930,#ffcb1f,#ffbe22,#ffb12c,#ffa52d,#ff9b28,#ff9123,#ff8a1e', 'banner gradient stops: smoothed 13-stop gold ramp (Nov 26 fix batch — the old 5 hard stops banded inside tall letters)');
   const score = await page.evaluate(() => {
     const imgs = [...document.querySelectorAll('#score img')];
     return { n: imgs.length, allData: imgs.every((i) => i.src.startsWith('data:image/png')) };

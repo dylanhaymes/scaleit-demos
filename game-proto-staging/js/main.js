@@ -349,13 +349,31 @@ function setBoardGlow(kind) {
   if (kind === 'clear') { el.classList.remove('bloom'); void el.offsetWidth; el.classList.add('bloom'); setTimeout(() => el.classList.remove('bloom'), 700); }
   if (kind === 'combo') { el.classList.remove('shimmer'); void el.offsetWidth; el.classList.add('shimmer'); setTimeout(() => el.classList.remove('shimmer'), 1000); }
 }
+// Screen shake moves the WHOLE board as one piece (Nov 26 fix batch):
+// the dynamic canvas gets the offset via g.translate in draw(), and the
+// static board canvas + glow frame get the identical offset as a CSS
+// transform. Before, only the dynamic layer moved, so blocks jittered
+// inside a fixed frame on every clear. Cleared when the shake ends;
+// reduced motion zeroes fx.shake in the frame loop, so nothing changes
+// there.
+let shakeApplied = false;
+function setShakeOffset(x, y) {
+  const on = x !== 0 || y !== 0;
+  if (!on && !shakeApplied) return;
+  const tr = on ? `translate(${x}px, ${y}px)` : '';
+  cvb.style.transform = tr;
+  $('board-glow').style.transform = tr;
+  shakeApplied = on;
+}
 function draw(t) {
   const { w, h, cell: s, bx, by, size } = L;
   g.clearRect(0, 0, w, h);
   // Background + board well live on the static #cv-board layer (drawn in
   // layout()); this loop only draws what moves.
   g.save();
-  if (fx.shake > 0) g.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake);
+  let shX = 0, shY = 0;
+  if (fx.shake > 0) { shX = (Math.random() - 0.5) * fx.shake; shY = (Math.random() - 0.5) * fx.shake; g.translate(shX, shY); }
+  setShakeOffset(shX, shY);
   // preview
   let prev = null;
   if (drag) { const d = dropCell(); if (d && d.ok) prev = { ...d, ...wouldClear(drag.piece.shape, d.r, d.c) }; }
@@ -538,6 +556,15 @@ function showBanner(text, ms = 1100) {
   span.classList.remove('hidden');
   span.textContent = text;
   b.classList.remove('hidden');
+  // Fit (Nov 26 fix batch): long praise must stay inside the board's
+  // width. The board is 360 units wide on a 390px screen; a textLength
+  // cap of 300 (applied ONLY when the natural width exceeds it) keeps
+  // even the level-up text inside the board with margin — including at
+  // the pop animation's 1.12x overshoot peak (300 x 1.12 = 336 < 360)
+  // and under wider fallback-font metrics. Short texts (SAVED!,
+  // AMAZING!) are under the cap and render exactly as before.
+  span.removeAttribute('textLength'); span.removeAttribute('lengthAdjust');
+  if (span.getComputedTextLength() > 300) { span.setAttribute('textLength', '300'); span.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
   S.bannerUntil = Date.now() + ms; // charge clocks pause while a banner shows
   svg.style.animation = 'none'; void svg.offsetWidth; svg.style.animation = '';
   clearTimeout(bannerTimer);

@@ -31,7 +31,7 @@
 html{background:#ffedb8}
 html,body{margin:0;height:100%;min-height:100vh;min-height:100dvh;background:linear-gradient(160deg,#fff8e0 0%,#ffedb8 55%,#ffd9c2 100%);color:var(--ink);font-family:var(--body);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 #app{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-#hud{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 0;gap:8px}
+#hud{display:flex;align-items:center;justify-content:space-between;padding:6px 14px 0;gap:8px}
 .hud-box{display:flex;flex-direction:column;align-items:flex-start;min-width:72px}
 .label{font-size:11px;letter-spacing:.14em;color:var(--muted);font-weight:700;font-family:var(--display)}
 #best{font-size:18px;font-weight:800;color:#b97a00;font-family:var(--display);display:inline-flex;align-items:flex-end}
@@ -44,7 +44,11 @@ html,body{margin:0;height:100%;min-height:100vh;min-height:100dvh;background:lin
 #score.bump{transform:scale(1.18)}
 #score.rolling{animation:scorewobble .18s ease-in-out}
 @keyframes scorewobble{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
-.combo{font-size:14px;font-weight:700;color:var(--accent);min-height:16px;font-family:var(--display)}
+/* Reserved at the POPULATED height (22px: 16px numeral img + line box) so
+   the combo row is the same height empty or filled — a 16px reservation
+   let the row grow 6px when a combo started, and layout() turned that
+   into a board shrink mid-game (Nov 26 fix batch). */
+.combo{font-size:14px;font-weight:700;color:var(--accent);min-height:22px;font-family:var(--display)}
 .combo img{height:16px;width:auto;display:inline-block;vertical-align:-3px}
 .combo .combo-star{height:16px;width:16px;vertical-align:-3px}
 .hud-actions{display:flex;gap:6px;min-width:72px;justify-content:flex-end}
@@ -59,7 +63,7 @@ html,body{margin:0;height:100%;min-height:100vh;min-height:100dvh;background:lin
 #cv-board{position:absolute;inset:0;width:100%;height:100%;display:block}
 
 /* ---- In-game level row ---- */
-#level-row{display:flex;align-items:center;gap:8px;margin:6px auto 0;width:min(92%,520px);flex:none}
+#level-row{display:flex;align-items:center;gap:8px;margin:2px auto 0;width:min(92%,520px);flex:none}
 #level-label{font-family:var(--display);font-size:13px;font-weight:800;color:#7a3c00;letter-spacing:.06em;white-space:nowrap}
 #level-xp{font-family:var(--display);font-size:12px;font-weight:800;color:#7a3c00;white-space:nowrap}
 .xp-pill{flex:1;height:14px;border-radius:999px;background:rgba(255,255,255,.75);border:2px solid #f5c86b;overflow:hidden;position:relative;box-shadow:inset 0 2px 4px rgba(122,60,0,.2)}
@@ -212,7 +216,15 @@ body.reduced-motion .best-badge::after{display:none}
 body.reduced-motion .tut-spot,body.reduced-motion .tut-arrow,body.reduced-motion .tut-done{animation:none}
 
 /* ---- Timer bar: its own LABELED row, time printed ON the bar ---- */
-#timer-wrap{display:flex;align-items:center;gap:8px;margin:8px auto 0;width:min(92%,520px);flex:none}
+/* min-height 34px reserves the countdown numerals' height from page
+   load: #cd-nums starts empty, and when the countdown first rendered at
+   <=20s the row grew 24->34px and the board shrank a notch mid-game
+   (Nov 26 fix batch). The batch's reservations (this + the combo row)
+   cost 16px of stage height; the column's top margins were trimmed by
+   ~the same total (hud padding 10->6, level-row 6->2, this row 8->4,
+   powerups 8->6) so the desktop board keeps its >=350px design size in
+   every state instead of only in the emptiest one. */
+#timer-wrap{display:flex;align-items:center;gap:8px;margin:4px auto 0;width:min(92%,520px);flex:none;min-height:34px}
 #timer-label{font-family:var(--display);font-size:13px;font-weight:800;color:#7a3c00;letter-spacing:.06em;white-space:nowrap}
 #timerbar{position:relative;flex:1;height:24px;margin:0;background:rgba(255,255,255,.8);border:2px solid #f5c86b;border-radius:999px;overflow:visible;box-shadow:inset 0 2px 4px rgba(122,60,0,.2)}
 #timer-fill{height:100%;width:80%;border-radius:999px;background:linear-gradient(180deg,#8ff5b0,#2fd65a 55%,#1fae46);box-shadow:inset 0 2px 0 rgba(255,255,255,.6),inset 0 -2px 0 rgba(0,0,0,.12),0 2px 8px rgba(47,214,90,.4);transition:width .3s linear;position:relative;overflow:hidden}
@@ -247,7 +259,7 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
 #cv{z-index:1}
 
 /* ---- Power-ups: a chunky 3D tray; each slot a glossy candy disc ---- */
-#powerups{display:flex;gap:8px;justify-content:center;padding:10px 8px;flex:none;width:min(92%,520px);margin:8px auto 2px;
+#powerups{display:flex;gap:8px;justify-content:center;padding:10px 8px;flex:none;width:min(92%,520px);margin:6px auto 2px;
   background:linear-gradient(180deg,#ffe9b8,#ffd98a 60%,#f5c86b);border:3px solid #f5c86b;border-radius:22px;
   box-shadow:inset 0 2px 0 rgba(255,255,255,.85),inset 0 -3px 6px rgba(122,60,0,.18),0 6px 0 #d9a441,0 10px 18px rgba(122,60,0,.28)}
 .pu{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:linear-gradient(180deg,#fffdf4,#ffefd0);border:2px solid #f5c86b;color:var(--ink);
@@ -263,7 +275,11 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
 .pu[data-pu="reshuffle"] .pu-ring img{background:radial-gradient(circle at 35% 28%,#fff 0%,#b8ffe0 42%,#2fd65a 78%,#1fae46 100%)}
 .pu[data-pu="star"] .pu-ring img{background:radial-gradient(circle at 35% 28%,#fff 0%,#ffe98a 42%,#ffd21f 78%,#f5a623 100%)}
 .pu-name{font-size:14px;white-space:nowrap;line-height:1.1}
-.pu-progress{font-size:12px;font-weight:700;color:var(--muted);line-height:1.1}
+/* min-height = one line (12px x 1.1): the text is '' while a charge is
+   held, and without the reservation the slot lost a line — when all four
+   slots held charges the whole dock shrank 13.2px and the board jumped
+   (Nov 26 fix batch). */
+.pu-progress{font-size:12px;font-weight:700;color:var(--muted);line-height:1.1;min-height:13.2px}
 .pu-count{position:absolute;top:-7px;right:-4px;min-width:20px;height:20px;border-radius:999px;background:var(--gold);color:#5a3c00;font-size:11px;font-weight:800;font-family:var(--display);
   display:inline-flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.3)}
 /* Empty slot: keep its colour, half saturation only — no grayscale, no
