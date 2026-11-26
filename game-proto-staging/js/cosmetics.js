@@ -19,9 +19,11 @@
 // Paid packs ($1.99 / Supporter $5.99) stay locked in v1: the store is
 // TEST-only (js/store.js), buy() always refuses, so `owned` can only grow
 // when real billing lands. Nothing here can charge anyone.
-// Daily missions do not exist yet (Update 4), so missionStars() is 0 and
-// Construction Paper is honestly locked with "coming soon" until they do.
+// Daily missions landed in Update 4 (js/missions.js): missionStars()
+// below reads the real star total, so Construction Paper unlocks for
+// real at 15 stars.
 import { playerLevelFor } from './progress.js';
+import { totalMissionStars } from './missions.js';
 
 export const PACKS = [
   {
@@ -123,10 +125,11 @@ export function packBySlug(slug) {
   return PACKS.find((p) => p.slug === slug) || null;
 }
 
-// Daily missions do not exist yet (Update 4, queued for the closed test),
-// so nobody has mission stars. Returning 0 keeps Construction Paper
-// honestly locked until missions land — never a fake unlock.
-export function missionStars() { return 0; }
+// Mission stars are earned from the daily missions (js/missions.js,
+// Update 4): 1 per finished mission + 1 bonus for finishing all three
+// in a day. This reads the real running total — 15 stars unlock
+// Construction Paper for real.
+export function missionStars() { return totalMissionStars(); }
 
 // Unlock context: { playerLevel, missionStars, owned } — owned is an
 // array/Set of pack slugs (iap) or 'supporter' for the bundle.
@@ -146,14 +149,13 @@ export function isPackUnlocked(slug, ctx) {
   }
 }
 
-// Honest lock text for the picker: what it takes, plus "coming soon"
-// where the path does not exist yet (missions).
+// Honest lock text for the picker: what it takes to unlock.
 export function lockText(pack) {
   if (!pack) return '';
   switch (pack.unlock.kind) {
     case 'included': return 'Included from the start';
     case 'level': return `Unlocks at Player Level ${pack.unlock.level}`;
-    case 'stars': return 'Unlocks with 15 mission stars · Daily missions coming soon';
+    case 'stars': return 'Unlocks with 15 mission stars · Earn stars from daily missions';
     case 'iap': return `${pack.unlock.price} · Not for sale yet (test build)`;
     case 'supporter': return `Supporter Bundle ${pack.unlock.price} · Not for sale yet (test build)`;
     default: return '';

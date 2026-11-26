@@ -15,6 +15,7 @@ import { Leaderboards, mockBoard, sampleRank, boardKey, weekKeyFor, escapeHtml }
 import { Challenges, challengeRng, challengeStatus, timeLeftText, headToHead } from './challenges.js';
 import { FriendRequests, requestTimeLeftText } from './friendRequests.js';
 import { Store } from './store.js';
+import { missionsToday, missionsTodaySummary, recordMissionGame, totalMissionStars, streakView, recordStreakPlay } from './missions.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('cv'), g = cv.getContext('2d');
@@ -41,6 +42,18 @@ const store = {
   set xp(v) { localStorage.setItem('gb_xp', String(v)); },
   get games() { return +localStorage.getItem('gb_games') || 0; },
   set games(v) { localStorage.setItem('gb_games', String(v)); },
+  // Lifetime totals for the Stats screen (Update 4). Games/XP/best above
+  // already existed; lines, pieces, best combo and board clears were only
+  // ever per-game (the analytics log rotates at 500 events, so it cannot
+  // be a lifetime source) — these counters are the lifetime record.
+  get totalLines() { return +localStorage.getItem('gb_total_lines') || 0; },
+  set totalLines(v) { localStorage.setItem('gb_total_lines', String(v)); },
+  get totalPlaced() { return +localStorage.getItem('gb_total_placed') || 0; },
+  set totalPlaced(v) { localStorage.setItem('gb_total_placed', String(v)); },
+  get bestCombo() { return +localStorage.getItem('gb_best_combo') || 0; },
+  set bestCombo(v) { localStorage.setItem('gb_best_combo', String(v)); },
+  get boardClears() { return +localStorage.getItem('gb_board_clears') || 0; },
+  set boardClears(v) { localStorage.setItem('gb_board_clears', String(v)); },
 };
 // Reduced motion: system preference, or the Settings toggle (gb_motion=1).
 const reducedMotion = () => localStorage.getItem('gb_motion') === '1' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -49,7 +62,7 @@ const SAVE_KEY = 'gb_save', SAVE_V = 2;
 // ---------- State ----------
 const S = {
   board: [], tray: [null, null, null], score: 0, shownScore: 0, combo: 0, sinceClear: 0, maxCombo: 0,
-  lines: 0, placed: 0, helperAvailable: false, running: false, gamesThisSession: 0,
+  lines: 0, placed: 0, puUsed: 0, boardClearsGame: 0, helperAvailable: false, running: false, gamesThisSession: 0,
   startBest: 0, startedAt: 0, mode: 'classic', dateKey: null, rng: Math.random, variant: 'relaxed',
   // Challenge game (Update 3, batch 3): the challenge doc id, the score to
   // beat (the opponent's best so far, 0 if they haven't played), their name,
@@ -602,6 +615,18 @@ function renderPlayerCard() {
   $('player-xp-fill').style.width = (p.xpIntoLevel / p.xpForNext) * 100 + '%';
   const nr = nextReward(p.level);
   $('player-next-reward').textContent = nr ? `Next reward at Level ${nr.level}: ${nr.reward}` : 'All level rewards unlocked — superstar!';
+  // Streak (Update 4): small line in the level card. streakView() is
+  // honest about a streak that already lapsed while the app was closed.
+  const sv = streakView();
+  const streakEl = $('player-streak');
+  if (streakEl) {
+    // Inline after the next-reward text (same info block, no extra line —
+    // the title panel has no spare line to give).
+    streakEl.textContent = sv.current > 1
+      ? ` · ★ ${sv.current}-day streak${sv.freezes ? ` · ${sv.freezes} freeze${sv.freezes > 1 ? 's' : ''} saved` : ''}`
+      : sv.current === 1 ? ' · ★ 1-day streak — play tomorrow to grow it'
+      : ' · ★ Play today to start a streak';
+  }
 }
 
 function setModeUI() {
@@ -628,7 +653,7 @@ function startGame(mode = 'classic', dateKey = localDateKey()) {
   // A non-challenge game clears the challenge context (a stale challengeId
   // must never ride along into a classic/daily game).
   if (mode !== 'challenge') { S.challengeId = null; S.challengeToBeat = 0; S.challengeOpponent = ''; S.challengeOpponentScore = null; }
-  S.board = emptyBoard(); S.score = 0; S.shownScore = 0; S.combo = 0; S.sinceClear = 0; S.maxCombo = 0; S.lines = 0; S.placed = 0;
+  S.board = emptyBoard(); S.score = 0; S.shownScore = 0; S.combo = 0; S.sinceClear = 0; S.maxCombo = 0; S.lines = 0; S.placed = 0; S.puUsed = 0; S.boardClearsGame = 0;
   S.running = true; S.startBest = modeBest(); S.startedAt = Date.now();
   // Timer: full bar every game. It starts now unless the first-game tutorial
   // is about to run — then it starts when the tutorial finishes.
@@ -803,7 +828,7 @@ function place(slot, r, c) {
     Sfx.clear(lines, S.combo); Haptics.medium();
     fx.shake = 4 + lines * 3;
     Analytics.log('lines_cleared', { lines, combo: S.combo, pts });
-    if (boardCleared) { gained += BOARD_CLEAR_BONUS; popup('Board clear +300', L.w / 2, lane(0.70), '#ffd166', 32, 0.44); Sfx.boardClear(); Analytics.log('board_clear', {}); }
+    if (boardCleared) { gained += BOARD_CLEAR_BONUS; S.boardClearsGame++; store.boardClears = store.boardClears + 1; popup('Board clear +300', L.w / 2, lane(0.70), '#ffd166', 32, 0.44); Sfx.boardClear(); Analytics.log('board_clear', {}); }
   } else {
     Sfx.place(); Haptics.light();
     S.sinceClear++;
@@ -961,13 +986,13 @@ function sweepClear(axis, idx) {
 function applyBomb(r, c) {
   spendCharge('bomb'); cancelArmed();
   const n = bombClear(r, c);
-  Analytics.log('powerup_used', { type: 'bomb', cells: n });
+  S.puUsed++; Analytics.log('powerup_used', { type: 'bomb', cells: n });
   saveGame(); checkGameOver();
 }
 function applySweep(r, c) {
   spendCharge('sweep'); cancelArmed();
   const n = sweepClear(S.sweepMode, S.sweepMode === 'row' ? r : c);
-  Analytics.log('powerup_used', { type: 'sweep', mode: S.sweepMode, cells: n });
+  S.puUsed++; Analytics.log('powerup_used', { type: 'sweep', mode: S.sweepMode, cells: n });
   saveGame(); checkGameOver();
 }
 function applyReshuffle() {
@@ -975,7 +1000,7 @@ function applyReshuffle() {
   fx.trayFlip = 1; // cards flip and deal (tray re-deals with a flip)
   deal(); // fair-deal tray rule applies to the new tray, same as always
   toast('New tray dealt');
-  Analytics.log('powerup_used', { type: 'reshuffle' });
+  S.puUsed++; Analytics.log('powerup_used', { type: 'reshuffle' });
   saveGame(); checkGameOver();
 }
 function applyStar() {
@@ -988,7 +1013,7 @@ function applyStar() {
   renderTimerBar();
   popup(`+${POWERUPS.timeStarSeconds}s`, L.w / 2, L.by - 4, '#ffd166', 26);
   toast(`Time Star: +${POWERUPS.timeStarSeconds} seconds`);
-  Analytics.log('powerup_used', { type: 'star', timeLeft: Math.round(S.timeLeft) });
+  S.puUsed++; Analytics.log('powerup_used', { type: 'star', timeLeft: Math.round(S.timeLeft) });
   saveGame();
 }
 
@@ -1142,6 +1167,16 @@ async function finishGame(reason) {
   const lvlAfter = playerLevelFor(store.xp);
   const newRewards = rewardsForLevel(lvlAfter).filter((r) => !rewardsForLevel(lvlBefore).includes(r));
   Analytics.log('game_over', { mode: S.mode, score: S.score, lines: S.lines, max_combo: S.maxCombo, placed: S.placed, secs: Math.round((Date.now() - S.startedAt) / 1000), xp_gained: gained, player_level: lvlAfter });
+  // Lifetime totals for the Stats screen (Update 4): games/XP/best live
+  // above; these four had no lifetime counter until now.
+  store.totalLines = store.totalLines + S.lines;
+  store.totalPlaced = store.totalPlaced + S.placed;
+  if (S.maxCombo > store.bestCombo) store.bestCombo = S.maxCombo;
+  // Daily missions + streak (Update 4): fold this finished game in.
+  // Rewards are stars and freezes ONLY — never points or charges.
+  const mRes = recordMissionGame({ lines: S.lines, placed: S.placed, score: S.score, maxCombo: S.maxCombo, powerups: S.puUsed, boardClears: S.boardClearsGame, mode: S.mode });
+  const sRes = recordStreakPlay();
+  if (mRes.completed.length || mRes.starsEarned) Analytics.log('missions_progress', { completed: mRes.completed, stars_earned: mRes.starsEarned, stars_today: mRes.starsToday, streak: sRes.current });
   renderOvScore(S.score); $('ov-best').textContent = modeBest(); $('ov-lines').textContent = S.lines; $('ov-combo').textContent = S.maxCombo;
   $('ov-new').classList.toggle('hidden', !isBest || challenge);
   // Challenge result line (the NEW BEST badge stays hidden for challenges —
@@ -1158,6 +1193,19 @@ async function finishGame(reason) {
     ovCh.classList.remove('hidden');
   } else if (ovCh) ovCh.classList.add('hidden');
   $('ov-xp').textContent = `+${gained} XP  ·  Player Level ${lvlAfter}${newRewards.length ? ` — unlocked: ${newRewards.join(', ')}!` : ''}`;
+  // Missions/streak line (Update 4): what this game just earned toward
+  // today's missions, in plain words. Empty when nothing moved.
+  const ovM = $('ov-missions');
+  if (ovM) {
+    const parts = [];
+    for (const label of mRes.completed) parts.push(`★ Mission complete: ${label}`);
+    if (mRes.allDone && mRes.completed.length) parts.push('All 3 done — bonus star!');
+    if (sRes.milestoneFreeze) parts.push(`${sRes.current}-day streak — you earned a streak freeze!`);
+    else if (!sRes.already && sRes.current > 1) parts.push(`${sRes.current}-day streak`);
+    if (sRes.frozeUsed) parts.push('A streak freeze kept your streak alive');
+    ovM.textContent = parts.join('  ·  ');
+    ovM.classList.toggle('hidden', !parts.length);
+  }
   renderBest(modeBest());
   $('over').querySelector('h2').textContent = daily ? 'Daily challenge over' : challenge ? 'Challenge over' : 'Game over';
   // Why the game ended (Dylan, Nov 12): the line used to live in the revive
@@ -1275,6 +1323,9 @@ function refreshTitle() {
   const sv = resumableSave();
   $('btn-play').textContent = sv ? (sv.mode === 'daily' ? '▶ Continue daily' : '▶ Continue') : 'Play';
   $('btn-new').classList.toggle('hidden', !sv);
+  const mSum = missionsTodaySummary();
+  const mLabel = $('missions-btn-label');
+  if (mLabel) mLabel.textContent = mSum.doneCount >= 3 ? '★ Missions — done!' : `★ Missions — ${mSum.doneCount} of 3`;
   renderPlayerCard();
   refreshRankChip();
 }
@@ -1333,13 +1384,14 @@ function initIcons() {
   document.querySelectorAll('img[data-icon]').forEach((img) => { img.src = Sprites.iconURL(img.dataset.icon); });
 }
 refreshTitle(); renderBest(store.best);
+maybeDailyReminder();
 let sessionLogged = false;
 function leaveTitle() { Sfx.unlock(); show('title', false); if (!sessionLogged) { sessionLogged = true; Analytics.log('session_start', { ua_mobile: /Mobi/.test(navigator.userAgent) }); } }
 $('btn-play').onclick = () => { leaveTitle(); const sv = resumableSave(); if (sv) restoreGame(sv); else startGame('classic'); };
 $('btn-new').onclick = () => { const sv = readSave(); if (sv) Analytics.log('game_abandon', { score: sv.score, mode: sv.mode }); clearSave(); leaveTitle(); startGame('classic'); };
 $('btn-daily').onclick = () => { const sv = readSave(); if (sv) Analytics.log('game_abandon', { score: sv.score, mode: sv.mode }); clearSave(); leaveTitle(); startGame('daily', localDateKey()); };
 // Settings
-const syncSettings = () => { $('set-music').checked = Music.on; $('set-sfx').checked = !Sfx.muted; $('set-haptics').checked = Haptics.enabled; $('set-motion').checked = reducedMotion(); syncSoundBtn(); };
+const syncSettings = () => { $('set-music').checked = Music.on; $('set-sfx').checked = !Sfx.muted; $('set-haptics').checked = Haptics.enabled; $('set-motion').checked = reducedMotion(); $('set-reminder').checked = reminderOn(); syncSoundBtn(); };
 // Master sound switch on the title screen: shows the real mute state (a
 // player who once turned sound off stays off — this makes it visible and
 // one-tap fixable instead of silent with no clue). Toggles music + SFX
@@ -1356,6 +1408,91 @@ function applyMotionClass() { document.body.classList.toggle('reduced-motion', r
 $('btn-set-close').onclick = () => show('settings', false);
 $('btn-pu-first').onclick = () => show('pu-first', false);
 $('btn-tut-again').onclick = () => { show('settings', false); localStorage.removeItem('gb_tut_done'); if (S.running) Tutorial.start(); else { leaveTitle(); startGame('classic'); } };
+
+// ---- Daily missions + stats (Update 4) ----
+function statsSnapshot() {
+  const p = playerProgress(store.xp);
+  const sv = streakView();
+  const mSum = missionsTodaySummary();
+  return {
+    games: store.games, totalLines: store.totalLines, totalPlaced: store.totalPlaced,
+    best: store.best, bestCombo: store.bestCombo, boardClears: store.boardClears,
+    xp: store.xp, level: p.level,
+    streak: sv.current, bestStreak: sv.best, freezes: sv.freezes,
+    stars: totalMissionStars(), missionsCompleted: mSum.totalCompleted,
+  };
+}
+function openMissions() {
+  const mSum = missionsTodaySummary();
+  $('missions-stars').textContent = `★ ${mSum.totalStars} mission stars · ${mSum.starsToday} earned today`;
+  $('missions-list').innerHTML = mSum.list.map((m) => `
+    <div class="mission-row${m.done ? ' done' : ''}">
+      <div class="mission-info">
+        <div class="mission-label">${m.label}</div>
+        <div class="mission-bar"><div class="xp-pill"><div style="width:${m.target ? Math.round((m.progress / m.target) * 100) : 0}%"></div></div><span class="mission-count">${m.progress}/${m.target}</span></div>
+      </div>
+      <span class="mission-star${m.done ? ' on' : ''}">★</span>
+    </div>`).join('');
+  const sv = streakView();
+  $('missions-streak').textContent = sv.current > 0
+    ? `Your streak: ${sv.current} day${sv.current > 1 ? 's' : ''} · Best: ${sv.best}${sv.freezes ? ` · ${sv.freezes} freeze${sv.freezes > 1 ? 's' : ''} saved` : ''}. A freeze covers a missed day, all by itself.`
+    : 'Play a game today to start a streak. Play 7 days in a row to earn a streak freeze.';
+  show('missions', true);
+}
+function openStats() {
+  const s = statsSnapshot();
+  const rows = [
+    ['Games played', s.games],
+    ['Lines cleared', s.totalLines],
+    ['Pieces placed', s.totalPlaced],
+    ['Best score', s.best],
+    ['Best combo', `x${s.bestCombo}`],
+    ['Boards cleared', s.boardClears],
+    ['Player level', `${s.level} · ${s.xp} XP`],
+    ['Play streak', s.streak ? `${s.streak} day${s.streak > 1 ? 's' : ''}` : 'Not started'],
+    ['Best streak', `${s.bestStreak} day${s.bestStreak === 1 ? '' : 's'}`],
+    ['Mission stars', `★ ${s.stars}`],
+    ['Missions completed', s.missionsCompleted],
+  ];
+  $('stats-list').innerHTML = rows.map(([k, v]) => `<div class="stat-row"><span class="stat-label">${k}</span><span class="stat-value">${v}</span></div>`).join('');
+  show('stats', true);
+}
+$('btn-missions').onclick = () => { Sfx.unlock(); openMissions(); };
+$('btn-missions-close').onclick = () => show('missions', false);
+$('btn-stats').onclick = () => { show('missions', false); openStats(); };
+$('btn-stats-close').onclick = () => show('stats', false);
+
+// ---- Daily reminder (Update 4, Settings toggle, default OFF) ----
+// Honest scope: best-effort and in-app only. There is no push server and
+// no native plugin, so a reminder can only appear while the game is open
+// or being opened — it can never reach a player whose app stays closed
+// all day. Quiet hours: nothing is ever shown from 9 PM to 9 AM local.
+function reminderOn() { return localStorage.getItem('gb_reminder') === '1'; }
+$('set-reminder').onchange = (e) => {
+  if (!e.target.checked) { localStorage.setItem('gb_reminder', '0'); return; }
+  localStorage.setItem('gb_reminder', '1');
+  if (!('Notification' in window)) { localStorage.setItem('gb_reminder', '0'); e.target.checked = false; toast('This device cannot show reminders — sorry!'); return; }
+  if (Notification.permission === 'default') {
+    Notification.requestPermission().then((p) => {
+      if (p !== 'granted') { localStorage.setItem('gb_reminder', '0'); $('set-reminder').checked = false; toast('Reminders are blocked on this device — the toggle is off.'); }
+    }).catch(() => {});
+  } else if (Notification.permission === 'denied') {
+    localStorage.setItem('gb_reminder', '0'); e.target.checked = false;
+    toast('Reminders are blocked on this device — the toggle is off.');
+  }
+};
+function maybeDailyReminder() {
+  try {
+    if (!reminderOn() || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const hour = new Date().getHours();
+    if (hour < 9 || hour >= 21) return; // quiet hours: 9 PM – 9 AM local
+    const today = localDateKey();
+    if (localStorage.getItem('gb_reminder_day') === today) return; // at most once a day
+    if (streakView().last === today) return; // already played today
+    localStorage.setItem('gb_reminder_day', today);
+    new Notification(APP_NAME, { body: 'Your daily missions are waiting — come keep your streak blooming!' });
+  } catch {}
+}
 
 // ---- Friends — account & sign-in (Update 3) ----
 // Guests play everything except social; sign-in is optional and never
@@ -2460,6 +2597,16 @@ if (new URLSearchParams(location.search).has('test')) {
   window.__gb.applyPack = (slug) => applyPack(slug);
   window.__gb.previewPack = (slug) => applyPack(slug, { preview: true });
   window.__gb.showSkins = () => openSkins();
+  // Update 4: missions, streaks, stats.
+  window.__gb.missionsToday = (k) => missionsToday(k);
+  window.__gb.missionsSummary = (k) => missionsTodaySummary(k);
+  window.__gb.missionRecord = (summary, k) => recordMissionGame(summary, k);
+  window.__gb.missionStarsTotal = () => totalMissionStars();
+  window.__gb.streakState = (k) => streakView(k);
+  window.__gb.streakPlay = (k) => recordStreakPlay(k);
+  window.__gb.statsState = () => statsSnapshot();
+  window.__gb.showMissions = () => openMissions();
+  window.__gb.showStats = () => openStats();
   window.__gb.cosmeticsState = () => ({ selected: selectedPack(), favorites: loadCosmetics().favorites, owned: loadCosmetics().owned, packs: PACKS.map((p) => ({ slug: p.slug, name: p.name, unlocked: isPackUnlocked(p.slug, cosmeticsCtx()) })) });
   window.__gb.setBoard = (rows) => { S.board = rows.map((row) => [...row].map((ch) => (ch === '#' ? '#5aa2ff' : null))); };
   window.__gb.startDaily = (k) => { show('title', false); clearSave(); startGame('daily', k); };

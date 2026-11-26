@@ -3818,6 +3818,115 @@ await test('music: power-up sting ducks music to 0.93x while sounding, restores 
   await ctx.close();
 });
 
+await test('update4 missions: same date = same 3 missions for everyone', async () => {
+  const { ctx, page } = await newPage();
+  const r = await page.evaluate(async () => {
+    const m = await import('/js/missions.js');
+    const a = m.missionsForDate('2026-11-26');
+    const b = m.missionsForDate('2026-11-26');
+    const week = ['2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01'].map((d) => JSON.stringify(m.missionsForDate(d)));
+    return { a, b, pool: m.MISSION_POOL.length, distinct: new Set(a.map((x) => x.id)).size, week };
+  });
+  eq(JSON.stringify(r.a), JSON.stringify(r.b), 'same date gives identical missions');
+  eq(r.a.length, 3, 'three missions a day');
+  eq(r.distinct, 3, 'three distinct mission types');
+  ok(r.pool >= 8, 'pool has at least 8 mission types');
+  ok(new Set(r.week).size > 1, 'missions vary across the week');
+  await ctx.close();
+});
+
+await test('update4 missions: progress, stars, all-3 bonus, 4-per-day cap', async () => {
+  const { ctx, page } = await newPage();
+  const r = await page.evaluate(async () => {
+    const m = await import('/js/missions.js');
+    const mega = { lines: 999, placed: 999, games: 99, maxCombo: 99, powerups: 99, score: 99999, boardClears: 99, mode: 'daily' };
+    const first = m.recordMissionGame(mega, '2026-11-26');
+    const again = m.recordMissionGame(mega, '2026-11-26');
+    const view = m.missionsToday('2026-11-26');
+    return { first, again, view, stars: m.totalMissionStars(), completed: m.missionsCompletedTotal() };
+  });
+  eq(r.first.completed.length, 3, 'one big game finishes all 3 missions');
+  eq(r.first.starsEarned, 4, '3 mission stars + 1 bonus star');
+  eq(r.first.allDone, true, 'all done flagged');
+  eq(r.again.starsEarned, 0, 'no more stars the same day (cap)');
+  eq(r.stars, 4, 'total stars = 4');
+  eq(r.completed, 3, '3 missions completed in total');
+  ok(r.view.every((x) => x.done), 'today view shows all 3 done');
+  await ctx.close();
+});
+
+await test('update4 missions: missionStars() feeds the Construction Paper unlock', async () => {
+  const { ctx, page } = await newPage();
+  const r = await page.evaluate(async () => {
+    const m = await import('/js/missions.js');
+    const c = await import('/js/cosmetics.js');
+    const mega = { lines: 999, placed: 999, games: 99, maxCombo: 99, powerups: 99, score: 99999, boardClears: 99, mode: 'daily' };
+    const before = { stars: c.missionStars(), unlocked: c.isPackUnlocked('construction-paper', c.unlockContext(0)), lock: c.lockText(c.packBySlug('construction-paper')) };
+    for (const d of ['2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23']) m.recordMissionGame(mega, d);
+    const after = { stars: c.missionStars(), unlocked: c.isPackUnlocked('construction-paper', c.unlockContext(0)) };
+    return { before, after };
+  });
+  eq(r.before.stars, 0, 'fresh profile has 0 mission stars');
+  eq(r.before.unlocked, false, 'Construction Paper locked at 0 stars');
+  ok(!r.before.lock.includes('coming soon'), 'lock text no longer says coming soon');
+  eq(r.after.stars, 16, 'four perfect days = 16 stars');
+  eq(r.after.unlocked, true, 'Construction Paper unlocks at 15+ stars');
+  await ctx.close();
+});
+
+await test('update4 streaks: increment, freeze earn + consume, reset', async () => {
+  const { ctx, page } = await newPage();
+  const r = await page.evaluate(async () => {
+    const m = await import('/js/missions.js');
+    const out = {};
+    out.d1 = m.recordStreakPlay('2026-11-20');
+    out.d1again = m.recordStreakPlay('2026-11-20');
+    for (const d of ['21', '22', '23', '24', '25', '26']) out.d7 = m.recordStreakPlay(`2026-11-${d}`);
+    out.freezeDay = m.recordStreakPlay('2026-11-28'); // missed the 27th
+    out.resetDay = m.recordStreakPlay('2026-11-30'); // missed the 29th, no freeze left
+    out.view = m.streakView('2026-12-05');
+    return out;
+  });
+  eq(r.d1.current, 1, 'first day: streak 1');
+  eq(r.d1again.already, true, 'second game same day does not double-count');
+  eq(r.d7.current, 7, 'seven straight days: streak 7');
+  eq(r.d7.freezes, 1, 'a freeze is earned at 7 days');
+  eq(r.freezeDay.current, 8, 'freeze covers the missed day, streak grows');
+  eq(r.freezeDay.frozeUsed, 1, 'one freeze spent');
+  eq(r.freezeDay.freezes, 0, 'no freezes left');
+  eq(r.resetDay.current, 1, 'missed day with no freeze resets the streak');
+  eq(r.resetDay.best, 8, 'best streak remembered');
+  eq(r.view.current, 0, 'a lapsed streak reads 0');
+  await ctx.close();
+});
+
+await test('update4 stats: a scripted game lands in the stats, streak and panels', async () => {
+  const { ctx, page } = await newPage();
+  await startClassic(page);
+  // One single-cell piece into the last gap of the bottom row: 1 line, 1 combo.
+  await setupBoard(page, ROW7, [0, 0, 0]);
+  await page.evaluate(() => window.__gb.place(0, 7, 7));
+  const mid = await page.evaluate(() => window.__gb.state());
+  eq(mid.lines, 1, 'scripted placement clears exactly 1 line');
+  await page.evaluate(() => window.__gb.setTimeLeft(0.3));
+  await waitOverPanel(page);
+  const s = await page.evaluate(() => window.__gb.statsState());
+  eq(s.games, 1, 'one game played');
+  eq(s.totalLines, 1, 'one lifetime line');
+  eq(s.totalPlaced, 1, 'one lifetime piece');
+  ok(s.bestCombo >= 1, 'best combo recorded');
+  eq(s.streak, 1, 'streak started by the finished game');
+  await page.click('#btn-home');
+  await page.evaluate(() => window.__gb.showMissions());
+  await waitFor(async () => page.locator('#missions.show').isVisible(), 5000, 'missions panel shows');
+  eq(await page.locator('#missions .mission-row').count(), 3, 'missions panel lists 3 missions');
+  await page.click('#btn-stats');
+  await waitFor(async () => page.locator('#stats.show').isVisible(), 5000, 'stats panel shows');
+  ok((await page.locator('#stats-list').textContent()).includes('Games played'), 'stats panel lists games played');
+  ok((await page.locator('#stats-list').textContent()).includes('Mission stars'), 'stats panel lists mission stars');
+  await ctx.close();
+});
+
 await test('console: 0 errors across all tests', async () => {
   eq(errors.length, 0, 'console/page errors: ' + errors.slice(0, 5).join(' | '));
 });

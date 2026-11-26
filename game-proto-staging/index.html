@@ -61,6 +61,7 @@
         <span id="player-level-label">Player Level 1</span>
         <div class="xp-pill"><div id="player-xp-fill"></div></div>
         <span id="player-next-reward" class="small"></span>
+        <span id="player-streak" class="small"></span>
       </div>
     </div>
     <div id="acct-card">
@@ -86,6 +87,7 @@
       <button id="btn-skins" class="btn ghost">Skins</button>
       <button id="btn-title-settings" class="btn ghost">Settings</button>
     </div>
+    <button id="btn-missions" class="btn ghost sm"><span id="missions-btn-label">★ Missions</span></button>
     <p class="small">Best: <b id="title-best">0</b> · Today's daily best: <b id="title-daily-best">0</b></p>
   </div>
 </div>
@@ -102,6 +104,7 @@
     <p id="ov-challenge" class="small hidden"></p>
     <p>Best <b id="ov-best">0</b> · Lines <b id="ov-lines">0</b> · Max combo <b id="ov-combo">0</b></p>
     <p id="ov-xp" class="small"></p>
+    <p id="ov-missions" class="small"></p>
     <button id="btn-again" class="btn big">Play again</button>
     <button id="btn-over-boards" class="btn ghost">Leaderboards</button>
     <button id="btn-home" class="btn ghost">Home</button>
@@ -195,6 +198,31 @@
   </div>
 </div>
 
+<!-- Daily Missions (Update 4): 3 missions a day, the same for everyone,
+     picked by the date. Finish one for a mission star, all three for a
+     bonus star. Stars unlock the Construction Paper skin at 15. -->
+<div id="missions" class="overlay">
+  <div class="panel scroll">
+    <h2>Daily Missions</h2>
+    <p class="small">New missions every day — the same three for everyone. Finish a mission to earn a star; finish all three for a bonus star.</p>
+    <p id="missions-stars" class="missions-stars"></p>
+    <div id="missions-list" class="friend-list"></div>
+    <p id="missions-streak" class="small"></p>
+    <button id="btn-stats" class="btn ghost">Your stats</button>
+    <button id="btn-missions-close" class="btn big">Done</button>
+  </div>
+</div>
+
+<!-- Stats (Update 4): lifetime numbers from the game's own stores —
+     games, XP, bests, streaks and mission stars. All on-device. -->
+<div id="stats" class="overlay">
+  <div class="panel scroll">
+    <h2>Your Stats</h2>
+    <div id="stats-list" class="friend-list"></div>
+    <button id="btn-stats-close" class="btn big">Done</button>
+  </div>
+</div>
+
 <!-- Friends — account & sign-in (Update 3). Guests play everything except social;
      sign-in is optional and never required to play. -->
 <div id="account" class="overlay">
@@ -245,6 +273,7 @@
     <label class="toggle"><span>Sound effects</span><input type="checkbox" id="set-sfx"></label>
     <label class="toggle"><span>Vibration</span><input type="checkbox" id="set-haptics"></label>
     <label class="toggle"><span>Reduce motion</span><input type="checkbox" id="set-motion"></label>
+    <label class="toggle"><span>Daily reminder</span><input type="checkbox" id="set-reminder"></label>
     <button id="btn-tut-again" class="btn ghost">Show tutorial again</button>
     <button id="btn-set-account" class="btn ghost">Friends</button>
     <p class="privacy">Privacy: Clearbloom stores your display name, friend code, scores and progress so leaderboards and friends work. Nothing else is collected, nothing is sold, and no ads use your data. Signing out keeps everything on this device. Deleting your account wipes it from the game and the server.</p>
