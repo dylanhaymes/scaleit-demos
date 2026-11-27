@@ -1531,6 +1531,7 @@ function refreshAccountUI() {
   if (subEl) subEl.textContent = st.signedIn
     ? (st.provider === 'google' ? 'Signed in with Google'
        : st.provider === 'facebook' ? 'Signed in with Facebook'
+       : st.provider === 'email' ? 'Signed in with email'
        : 'Signed in with a private profile')
     : 'Progress saved on this device only';
   if (codeEl) codeEl.textContent = st.friendCode || '------';
@@ -1547,6 +1548,7 @@ function refreshAccountUI() {
   if (gBtn) gBtn.textContent = st.signedIn
     ? (st.provider === 'google' ? 'Signed in with Google ✓'
       : st.provider === 'facebook' ? 'Signed in with Facebook ✓'
+      : st.provider === 'email' ? 'Signed in with email ✓'
       : 'Signed in ✓')
     : 'Sign in with Google';
   // Persistent proof of which account is signed in: the provider email
@@ -1557,15 +1559,22 @@ function refreshAccountUI() {
     const line = st.signedIn && st.email
       ? (st.provider === 'google' ? `Signed in with Google as ${st.email}`
         : st.provider === 'facebook' ? `Signed in with Facebook as ${st.email}`
+        : st.provider === 'email' ? `Signed in with email as ${st.email}`
         : `Signed in as ${st.email}`)
       : '';
     signedInEl.textContent = line;
     signedInEl.classList.toggle('hidden', !line);
   }
-  // Facebook is built but disabled until the provider exists in the console.
-  // The button says so on its face ("coming soon") — the title tooltip
-  // alone is invisible on touch screens.
-  setBtn('btn-sign-facebook', false, "Facebook sign-in isn't set up yet");
+  // Facebook sign-in is live (provider enabled in the console, Nov 26,
+  // 2026): same rule as the Google button — enabled for a guest whenever
+  // sign-in is configured, disabled while signed in.
+  setBtn('btn-sign-facebook', cfg && !st.signedIn, cfg ? '' : "Sign-in isn't set up yet — keep playing as a guest");
+  // Email form: a signed-in player doesn't need it (the Sign out button
+  // takes its place); its buttons follow the same configured rule.
+  const emailBlock = $('acct-email');
+  if (emailBlock) emailBlock.classList.toggle('hidden', st.signedIn);
+  setBtn('btn-sign-email', cfg && !st.signedIn, cfg ? '' : "Sign-in isn't set up yet — keep playing as a guest");
+  setBtn('btn-signup-email', cfg && !st.signedIn, cfg ? '' : "Sign-in isn't set up yet — keep playing as a guest");
   const out = $('btn-sign-out');
   if (out) out.classList.toggle('hidden', !st.signedIn);
   // Title-screen sign-in state (Firebase updateUI pattern): when signed
@@ -1608,7 +1617,7 @@ function openAccount() {
   // submit — the Dayzle rule: say the dependency up front.
   if (!Accounts.signedIn) {
     const addMsg = $('acct-friend-add-msg');
-    if (addMsg) addMsg.textContent = 'Sign in with Google to add friends — friends are saved to your account.';
+    if (addMsg) addMsg.textContent = 'Sign in to add friends — friends are saved to your account.';
   }
   // A redirect sign-in (iOS) that failed on the way back says so here
   // instead of failing silently — the player lands back in this panel.
@@ -1617,25 +1626,18 @@ function openAccount() {
   show('account', true);
 }
 $('btn-account').onclick = openAccount;
-// Title-screen Sign in: one tap straight into Google sign-in (same call
-// as the panel button). Failures toast on the title — the panel is not
-// open to show them — and the redirect flow says it is opening instead
-// of claiming "Signed in" before it happens.
-$('btn-title-signin').onclick = async () => {
-  const res = await Accounts.signInGoogle();
-  if (res.ok) {
-    if (res.reason === 'redirect-started') { toast('Opening Google sign-in…'); return; }
-    toast('Signed in'); refreshAccountUI();
-  } else toast(authErrorMessage(res.reason));
-};
+// Title-screen Sign in: opens the Friends panel, where every sign-in
+// option lives at the top (Google, Facebook, email) — one flow, instead
+// of jumping straight into Google sign-in from the title.
+$('btn-title-signin').onclick = () => { openAccount(); };
 $('btn-set-account').onclick = () => { show('settings', false); openAccount(); };
 $('btn-acct-close').onclick = () => show('account', false);
 // Save is the one clear path to play without an account (Dylan, Nov 12):
 // it saves the typed name to the guest profile and closes the panel so
 // the player is back in the game — no separate "play signed in with no
 // account" button, no jargon. Anonymous sign-in still exists in code
-// (Accounts.signInAnonymous + the __gb hook) but has no button; Google
-// is the only sign-in shown until Facebook is configured.
+// (Accounts.signInAnonymous + the __gb hook) but has no button; the
+// sign-ins shown are Google, Facebook and email.
 $('btn-name-save').onclick = () => {
   const input = $('acct-name-input');
   const res = Accounts.setDisplayName(input ? input.value : '');
@@ -1668,6 +1670,38 @@ $('btn-sign-google').onclick = async () => {
   }
   else acctMsg(authErrorMessage(res.reason), true);
 };
+$('btn-sign-facebook').onclick = async () => {
+  const res = await Accounts.signInFacebook();
+  if (res.ok) {
+    // Redirect flow (iOS standalone): the page is about to navigate to
+    // Facebook — say so instead of claiming "Signed in" first.
+    if (res.reason === 'redirect-started') { acctMsg('Opening Facebook sign-in…', false); return; }
+    toast('Signed in'); acctMsg(''); refreshAccountUI();
+  }
+  else acctMsg(authErrorMessage(res.reason), true);
+};
+// Email sign-in / sign-up: errors land on the email line under the form,
+// in the same plain language as every other sign-in failure.
+function emailMsg(text, isError) {
+  const el = $('acct-email-msg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('error', !!isError);
+}
+async function submitEmail(signUp) {
+  const email = ($('acct-email-input')?.value || '').trim();
+  const password = $('acct-password-input')?.value || '';
+  if (!email || !password) { emailMsg('Enter your email and a password first.', true); return; }
+  emailMsg(signUp ? 'Creating your account…' : 'Signing you in…', false);
+  const res = signUp ? await Accounts.signUpEmail(email, password) : await Accounts.signInEmail(email, password);
+  if (res.ok) { emailMsg(''); toast('Signed in'); acctMsg(''); refreshAccountUI(); }
+  else emailMsg(authErrorMessage(res.reason), true);
+}
+$('btn-sign-email').onclick = () => { submitEmail(false); };
+$('btn-signup-email').onclick = () => { submitEmail(true); };
+$('acct-password-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); submitEmail(false); }
+});
 $('btn-sign-out').onclick = async () => {
   await Accounts.signOut();
   toast('Signed out'); refreshAccountUI();
@@ -1935,7 +1969,7 @@ async function submitFriendCode(inputEl, msgEl, listEl, previewEl) {
   const preview = previewEl || $('friend-preview');
   if (!input) return;
   const setMsg = (t) => { if (msg) msg.textContent = t; };
-  if (!Accounts.signedIn) { hideFriendPreview(preview); setMsg('Sign in with Google to add friends — friends are saved to your account.'); toast('Sign in to add friends by code'); return; }
+  if (!Accounts.signedIn) { hideFriendPreview(preview); setMsg('Sign in to add friends — friends are saved to your account.'); toast('Sign in to add friends by code'); return; }
   const res = await Leaderboards.findByCode(input.value);
   if (!res.ok) {
     hideFriendPreview(preview);
@@ -2559,6 +2593,8 @@ if (new URLSearchParams(location.search).has('test')) {
   window.__gb.setHideGlobal = (v) => Accounts.setHideFromGlobal(v);
   window.__gb.signInGoogle = () => Accounts.signInGoogle();
   window.__gb.signInFacebook = () => Accounts.signInFacebook();
+  window.__gb.signInEmail = (e, p) => Accounts.signInEmail(e, p);
+  window.__gb.signUpEmail = (e, p) => Accounts.signUpEmail(e, p);
   window.__gb.signInAnonymous = () => Accounts.signInAnonymous();
   window.__gb.signOut = () => Accounts.signOut();
   window.__gb.accountRecordGame = () => Accounts.recordGame();

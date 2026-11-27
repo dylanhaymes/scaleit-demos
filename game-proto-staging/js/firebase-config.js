@@ -3,12 +3,10 @@
 // These values are PUBLIC CLIENT IDENTIFIERS: they ship in the app and are
 // how the game finds its own backend. They are NOT secrets — there is no
 // service-account key anywhere in this repo, and there never should be.
-// What is enabled in the console: Google + Anonymous auth, Firestore
+// What is enabled in the console: Google + Anonymous + Facebook auth
+// (Facebook enabled Nov 26, 2026, once the Meta app existed), Firestore
 // (production mode, deny-by-default rules — firestore.rules in the repo
 // is the intended rule set, deployment is a separate step).
-// What is NOT enabled: the Facebook provider (needs the Meta App Secret,
-// unavailable) — FACEBOOK_PROVIDER_ENABLED stays false and the Facebook
-// sign-in button stays disabled until the provider exists.
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyB63ANMDcrI9vscAkdBwk5kQzwCeVgRrJU',
   authDomain: 'clearbloom-game.web.app',
@@ -23,10 +21,12 @@ export function isFirebaseConfigured() {
   return Object.values(FIREBASE_CONFIG).every((v) => typeof v === 'string' && v.length > 0 && v !== 'TODO');
 }
 
-// Facebook sign-in is built but DISABLED until the provider is configured
-// in the Firebase console. Never flip this to true without the provider
-// in place — signInFacebook() refuses while this is false.
-export const FACEBOOK_PROVIDER_ENABLED = false;
+// Facebook sign-in is LIVE: the provider is configured in the Firebase
+// console (Meta app + App Secret in place, Nov 26, 2026), so the button
+// is enabled and signInFacebook() runs for real. If the provider is ever
+// removed from the console, flip this back to false — signInFacebook()
+// refuses while this is false.
+export const FACEBOOK_PROVIDER_ENABLED = true;
 
 // Firebase JS SDK (compat builds, SELF-HOSTED in js/vendor/ — downloaded
 // from Google's CDN once, version-pinned 10.12.2, and shipped with the

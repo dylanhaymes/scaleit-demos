@@ -95,8 +95,12 @@ export function authErrorMessage(code) {
     case 'auth/network-request-failed': return 'No connection — check you\u2019re online and try again.';
     case 'auth/operation-not-supported-in-this-environment': return 'This browser can\u2019t open the sign-in window — try again from Safari.';
     case 'auth/account-exists-with-different-credential':
-    case 'auth/credential-already-in-use':
-    case 'auth/email-already-in-use': return 'That Google account is already linked a different way — try the other sign-in option.';
+    case 'auth/credential-already-in-use': return 'That Google account is already linked a different way — try the other sign-in option.';
+    case 'auth/email-already-in-use': return 'That email already has an account — tap Sign in with email instead.';
+    case 'auth/wrong-password': return 'That password doesn\u2019t match that email — check it and try again.';
+    case 'auth/user-not-found': return 'No account uses that email yet — tap Create account to start one.';
+    case 'auth/weak-password': return 'That password is too short — use at least 6 characters.';
+    case 'auth/invalid-email': return 'That doesn\u2019t look like an email address — check it and try again.';
     case 'auth/user-cancelled': return 'Sign-in was cancelled — tap again to retry.';
     case 'auth/invalid-credential': return 'That sign-in didn\u2019t work — try again.';
     // The redirect started (flag was set) but came back with no user and
@@ -145,7 +149,7 @@ export const Accounts = {
 
   get configured() { return isFirebaseConfigured(); },
   get facebookEnabled() { return FACEBOOK_PROVIDER_ENABLED; },
-  // 'guest' | 'anonymous' | 'google' | 'facebook'
+  // 'guest' | 'anonymous' | 'google' | 'facebook' | 'email'
   get status() { return this.profile ? this.profile.provider : 'guest'; },
   get signedIn() { return !!this.profile?.cloudUid; },
   // A preview identity (setAccountPreview test hook, cloudUid 'preview-*')
@@ -292,7 +296,7 @@ export const Accounts = {
       return;
     }
     const providerId = user.providerData && user.providerData.length ? user.providerData[0].providerId : null;
-    const provider = user.isAnonymous ? 'anonymous' : providerId === 'google.com' ? 'google' : providerId === 'facebook.com' ? 'facebook' : 'google';
+    const provider = user.isAnonymous ? 'anonymous' : providerId === 'google.com' ? 'google' : providerId === 'facebook.com' ? 'facebook' : providerId === 'password' ? 'email' : 'google';
     if (this.fb) this.fb.user = user;
     // A sign-in that lands clears any earlier redirect failure — a stale
     // error must not keep showing after the player is actually in.
@@ -395,11 +399,46 @@ export const Accounts = {
     return this._signInWithProvider(() => new window.firebase.auth.GoogleAuthProvider());
   },
   async signInFacebook() {
-    // Disabled until the provider exists in the Firebase console (needs the
-    // Meta App Secret). The button is disabled in the UI too — this is the
-    // code-side guard so nothing can call it early.
+    // Live since Nov 26, 2026 (provider configured in the console). The
+    // flag is the code-side guard: if the provider is ever removed from
+    // the console, flipping it back refuses here before any SDK call.
     if (!FACEBOOK_PROVIDER_ENABLED) return { ok: false, reason: 'facebook-not-configured' };
     return this._signInWithProvider(() => new window.firebase.auth.FacebookAuthProvider());
+  },
+  // Email + password sign-in. No pop-up/redirect split — the compat SDK
+  // resolves in place, and _onAuth adopts the user like every other
+  // provider. Never throws.
+  async signInEmail(email, password) {
+    const fb = await this.ensureFirebase();
+    if (!fb) return { ok: false, reason: 'not-configured' };
+    try {
+      await fb.auth.signInWithEmailAndPassword(email, password);
+      return { ok: true };
+    } catch (e) { return { ok: false, reason: (e && e.code) || 'sign-in-failed' }; }
+  },
+  // Email + password sign-up. Link-first like the OAuth path: when the
+  // player is anonymous, link the email credential onto the anonymous
+  // account so their progress carries over. If that email already has
+  // its own account (link fails credential/email-already-in-use — the
+  // same codes the OAuth path falls back on), fall back to the direct
+  // create call, which surfaces the real reason (e.g. email-already-in-
+  // use -> "tap Sign in with email instead").
+  async signUpEmail(email, password) {
+    const fb = await this.ensureFirebase();
+    if (!fb) return { ok: false, reason: 'not-configured' };
+    try {
+      if (fb.auth.currentUser && fb.auth.currentUser.isAnonymous) {
+        try {
+          const cred = window.firebase.auth.EmailAuthProvider.credential(email, password);
+          await fb.auth.currentUser.linkWithCredential(cred);
+        } catch (linkErr) {
+          if (linkErr && (linkErr.code === 'auth/credential-already-in-use' || linkErr.code === 'auth/email-already-in-use')) {
+            await fb.auth.createUserWithEmailAndPassword(email, password);
+          } else throw linkErr;
+        }
+      } else await fb.auth.createUserWithEmailAndPassword(email, password);
+      return { ok: true };
+    } catch (e) { return { ok: false, reason: (e && e.code) || 'sign-in-failed' }; }
   },
   async signInAnonymous() {
     const fb = await this.ensureFirebase();

@@ -395,6 +395,13 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
 .friend-code{font-family:var(--display);font-weight:800;font-size:22px;letter-spacing:.18em;color:#7a3c00}
 #acct-signin .btn{margin-top:10px}
 #acct-signin .btn:disabled{filter:saturate(.4);opacity:.6;cursor:default}
+#acct-email{margin-top:10px}
+#acct-email-input,#acct-password-input{display:block;width:100%;box-sizing:border-box;font-family:var(--display);font-size:18px;font-weight:700;color:var(--ink);background:#fff;border:2px solid #f5c86b;border-radius:14px;padding:10px 12px;outline:none;margin-top:8px}
+#acct-email-input:focus,#acct-password-input:focus{border-color:#2f8cff;box-shadow:0 0 0 3px rgba(47,140,255,.25)}
+#acct-email .acct-name-row{margin-top:10px}
+#acct-email .acct-name-row .btn{flex:1;margin-top:0}
+#acct-email-msg{min-height:16px;margin:6px 0 0}
+#acct-email-msg.error{color:#c22;font-weight:700}
 .privacy{font-size:13px;line-height:1.5;color:var(--muted);text-align:left;margin:14px 0 4px}
 .privacy-link{font-size:13px;line-height:1.5;margin:6px 0 4px;text-align:left}.privacy-link a{color:var(--muted);text-decoration:underline}
 

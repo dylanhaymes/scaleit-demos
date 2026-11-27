@@ -234,6 +234,21 @@
 <div id="account" class="overlay">
   <div class="panel scroll">
     <h2>Friends</h2>
+    <div id="acct-signin">
+      <p id="acct-signed-in" class="small hidden"></p>
+      <button id="btn-sign-google" class="btn ghost">Sign in with Google</button>
+      <button id="btn-sign-facebook" class="btn ghost">Sign in with Facebook</button>
+      <div id="acct-email">
+        <input id="acct-email-input" type="email" autocomplete="email" placeholder="Email">
+        <input id="acct-password-input" type="password" autocomplete="current-password" placeholder="Password">
+        <div class="acct-name-row">
+          <button id="btn-sign-email" class="btn ghost sm">Sign in with email</button>
+          <button id="btn-signup-email" class="btn ghost sm">Create account</button>
+        </div>
+        <p id="acct-email-msg" class="small"></p>
+      </div>
+      <button id="btn-sign-out" class="btn ghost hidden">Sign out</button>
+    </div>
     <p id="acct-msg" class="small"></p>
     <label class="acct-label" for="acct-name-input">Display name</label>
     <div class="acct-name-row">
@@ -260,12 +275,6 @@
     <div id="acct-friend-requests" class="friend-list"></div>
     <div id="acct-friend-list" class="friend-list"></div>
     <label class="toggle"><span>Hide me from global leaderboards</span><input type="checkbox" id="set-hide-global"></label>
-    <div id="acct-signin">
-      <p id="acct-signed-in" class="small hidden"></p>
-      <button id="btn-sign-google" class="btn ghost">Sign in with Google</button>
-      <button id="btn-sign-facebook" class="btn ghost" disabled title="Facebook sign-in isn't set up yet">Sign in with Facebook (coming soon)</button>
-      <button id="btn-sign-out" class="btn ghost hidden">Sign out</button>
-    </div>
     <p class="small">Signing in saves your progress to your account so it follows you to a new device. Guests keep everything on this device only.</p>
     <button id="btn-acct-close" class="btn big">Done</button>
   </div>

@@ -2180,7 +2180,7 @@ await test('accounts: guest by default, stable 6-char friend code, real config l
   eq(st.displayName, 'Guest', 'default name Guest');
   eq(st.signedIn, false, 'not signed in');
   eq(st.configured, true, 'Firebase config is live');
-  eq(st.facebookEnabled, false, 'Facebook provider still disabled');
+  eq(st.facebookEnabled, true, 'Facebook provider enabled');
   ok(/^[A-Z2-9]{6}$/.test(st.friendCode), 'friend code is 6 unambiguous chars, got ' + st.friendCode);
   await page.reload();
   await page.waitForSelector('#btn-play');
@@ -2201,7 +2201,7 @@ await test('accounts: config module has exactly the six live keys', async () => 
   eq(cfg.values.projectId, 'clearbloom-game', 'project is clearbloom-game');
   eq(cfg.values.authDomain, 'clearbloom-game.web.app', 'authDomain is the Firebase Hosting domain');
   eq(cfg.configured, true, 'isFirebaseConfigured true');
-  eq(cfg.fb, false, 'Facebook flag false');
+  eq(cfg.fb, true, 'Facebook flag true');
   await ctx.close();
 });
 
@@ -2230,11 +2230,16 @@ await test('accounts: display-name filter rejects rude, short, link, reserved an
   await ctx.close();
 });
 
-await test('accounts: Facebook sign-in stays refused while the provider is unconfigured', async () => {
-  const { ctx, page } = await newPage();
+await test('accounts: Facebook sign-in reaches Firebase now the provider is configured (stubbed Firebase)', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => { localStorage.setItem('gb_tut_done', '1'); });
+  await page.addInitScript(installFakeFirebase);
+  await page.goto(`http://localhost:${PORT}/?test=1`);
+  await page.waitForSelector('#btn-play');
   const res = await page.evaluate(() => window.__gb.signInFacebook());
-  eq(res.ok, false, 'Facebook sign-in refused');
-  eq(res.reason, 'facebook-not-configured', 'reason is facebook-not-configured');
+  eq(res.ok, true, 'Facebook sign-in proceeds: ' + JSON.stringify(res));
+  ok((await page.evaluate(() => window.__fakeAuthCalls)).includes('popup'), 'Facebook pop-up sign-in was called');
   await ctx.close();
 });
 
@@ -2316,7 +2321,7 @@ await test('accounts: signed-in UI renders (card, panel, sign-out) via preview h
   await ctx.close();
 });
 
-await test('accounts: title card + account panel show guest state, sign-in buttons enabled, Facebook disabled', async () => {
+await test('accounts: title card + account panel show guest state, all three sign-in options enabled at the top', async () => {
   const { ctx, page } = await newPage();
   ok(await page.locator('#acct-card').isVisible(), 'account card visible on title');
   eq(await page.locator('#acct-name').textContent(), 'Guest', 'card shows Guest');
@@ -2329,8 +2334,24 @@ await test('accounts: title card + account panel show guest state, sign-in butto
   eq(await page.locator('#acct-signed-in').textContent(), '', 'no signed-in line while guest');
   ok(await page.locator('#acct-signed-in').isHidden(), 'signed-in line hidden while guest');
   eq(await page.locator('#btn-sign-anon').count(), 0, 'anonymous button removed (Dylan, Nov 12)');
-  ok((await page.locator('#btn-sign-facebook').textContent()).includes('coming soon'), 'Facebook button says coming soon on its face');
-  ok(!(await page.locator('#btn-sign-facebook').isEnabled()), 'Facebook button disabled');
+  eq(await page.locator('#btn-sign-facebook').textContent(), 'Sign in with Facebook', 'Facebook button invites sign-in while guest');
+  ok(await page.locator('#btn-sign-facebook').isEnabled(), 'Facebook button enabled with live config');
+  // Email is the third sign-in option, in the same block.
+  eq(await page.locator('#acct-email-input').count(), 1, 'email input in the panel');
+  eq(await page.locator('#acct-email-input').getAttribute('type'), 'email', 'email input is type email');
+  eq(await page.locator('#acct-password-input').getAttribute('type'), 'password', 'password input is type password');
+  eq(await page.locator('#btn-sign-email').textContent(), 'Sign in with email', 'email sign-in button labelled');
+  eq(await page.locator('#btn-signup-email').textContent(), 'Create account', 'create-account button labelled');
+  ok(await page.locator('#btn-sign-email').isEnabled(), 'email sign-in button enabled with live config');
+  ok(await page.locator('#btn-signup-email').isEnabled(), 'create-account button enabled with live config');
+  // The whole sign-in block sits at the TOP of the panel — above the
+  // display-name row (sign-in and Friends are one flow now).
+  const signinOnTop = await page.evaluate(() => {
+    const s = document.querySelector('#acct-signin');
+    const n = document.querySelector('#acct-name-input');
+    return !!(s && n && (s.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING));
+  });
+  ok(signinOnTop, 'sign-in block is above the display-name row');
   ok(await page.locator('#btn-sign-out').isHidden(), 'sign-out hidden while guest');
   await page.click('#btn-acct-close');
   ok(await page.locator('#account.show').isHidden(), 'account panel closes');
@@ -2410,6 +2431,11 @@ await test('accounts: redirect detection (standalone only) + plain-language erro
       popupBlocked: m.authErrorMessage('auth/popup-blocked'),
       unauthDomain: m.authErrorMessage('auth/unauthorized-domain'),
       network: m.authErrorMessage('auth/network-request-failed'),
+      wrongPw: m.authErrorMessage('auth/wrong-password'),
+      noUser: m.authErrorMessage('auth/user-not-found'),
+      emailInUse: m.authErrorMessage('auth/email-already-in-use'),
+      weakPw: m.authErrorMessage('auth/weak-password'),
+      badEmail: m.authErrorMessage('auth/invalid-email'),
       unknown: m.authErrorMessage('auth/something-new'),
     };
   });
@@ -2423,6 +2449,11 @@ await test('accounts: redirect detection (standalone only) + plain-language erro
   ok(r.popupBlocked.includes('pop-up') && !r.popupBlocked.includes('auth/'), 'popup-blocked is plain language');
   ok(r.unauthDomain.includes('Firebase console') && !r.unauthDomain.includes('auth/'), 'unauthorized-domain names the console fix');
   ok(r.network.includes('online'), 'network error says to check the connection');
+  ok(r.wrongPw.includes('password') && !r.wrongPw.includes('auth/'), 'wrong-password is plain language');
+  ok(r.noUser.includes('Create account') && !r.noUser.includes('auth/'), 'user-not-found points at Create account');
+  ok(r.emailInUse.includes('already has an account') && !r.emailInUse.includes('auth/'), 'email-already-in-use is plain language');
+  ok(r.weakPw.includes('at least 6') && !r.weakPw.includes('auth/'), 'weak-password names the minimum length');
+  ok(r.badEmail.includes('email address') && !r.badEmail.includes('auth/'), 'invalid-email is plain language');
   ok(r.unknown.includes('try again'), 'unknown codes still get a plain fallback');
   await ctx.close();
 });
@@ -2646,6 +2677,9 @@ function installFakeFirebaseRedirect() {
     },
     batch() { return { delete() {}, commit: async () => ({}) }; },
   };
+  // Email + password user store for the email auth methods below:
+  // email -> { password, user }. Closure-scoped to this page load.
+  const emailStore = {};
   const fakeAuth = {
     currentUser: null,
     onAuthStateChanged(cb) { window.__fakeAuthCb = cb; return () => {}; },
@@ -2666,6 +2700,27 @@ function installFakeFirebaseRedirect() {
     linkWithRedirect: async () => { calls.push('link-redirect'); },
     linkWithPopup: async () => { calls.push('link-popup'); },
     signInAnonymously: async () => { calls.push('anon'); },
+    // Email + password auth against the in-memory store above, with
+    // the real SDK's error codes for the failure shapes.
+    createUserWithEmailAndPassword: async (email, password) => {
+      calls.push('email-create');
+      if (emailStore[email]) throw { code: 'auth/email-already-in-use' };
+      if (!password || password.length < 6) throw { code: 'auth/weak-password' };
+      const user = { uid: 'email-uid-' + (Object.keys(emailStore).length + 1), displayName: null, email, isAnonymous: false, providerData: [{ providerId: 'password' }] };
+      emailStore[email] = { password, user };
+      fakeAuth.currentUser = user;
+      if (window.__fakeAuthCb) setTimeout(() => window.__fakeAuthCb(user), 0);
+      return { user };
+    },
+    signInWithEmailAndPassword: async (email, password) => {
+      calls.push('email-signin');
+      const rec = emailStore[email];
+      if (!rec) throw { code: 'auth/user-not-found' };
+      if (rec.password !== password) throw { code: 'auth/wrong-password' };
+      fakeAuth.currentUser = rec.user;
+      if (window.__fakeAuthCb) setTimeout(() => window.__fakeAuthCb(rec.user), 0);
+      return { user: rec.user };
+    },
     signOut: async () => {
       calls.push('signout');
       // Models the SDK contract: signOut clears the stored credential,
@@ -2683,6 +2738,7 @@ function installFakeFirebaseRedirect() {
   function authFn() { return fakeAuth; }
   authFn.GoogleAuthProvider = class {};
   authFn.FacebookAuthProvider = class {};
+  authFn.EmailAuthProvider = class { static credential(email, password) { return { providerId: 'password', email, password }; } };
   window.firebase = { apps: [{}], initializeApp() {}, auth: authFn, firestore: () => fakeDb };
   window.__fakeAuth = fakeAuth;
   // Test helper: a session restore arriving AFTER sign-out (the race the
@@ -2846,12 +2902,12 @@ await test('accounts: guest adding a friend from the Friends panel sees the sign
   const { ctx, page } = await newPage();
   await page.click('#btn-account');
   // The panel says up front why adding friends needs sign-in.
-  ok((await page.locator('#acct-friend-add-msg').textContent()).includes('Sign in with Google to add friends'), 'panel explains the sign-in dependency');
+  ok((await page.locator('#acct-friend-add-msg').textContent()).includes('Sign in to add friends'), 'panel explains the sign-in dependency');
   await page.fill('#acct-friend-code-input', 'ABC123');
   await page.click('#btn-acct-add-friend');
   await sleep(200);
   eq(await page.locator('#toast').textContent(), 'Sign in to add friends by code', 'guest add-by-code prompts sign-in');
-  eq(await page.locator('#acct-friend-add-msg').textContent(), 'Sign in with Google to add friends — friends are saved to your account.', 'panel shows the sign-in explanation inline');
+  eq(await page.locator('#acct-friend-add-msg').textContent(), 'Sign in to add friends — friends are saved to your account.', 'panel shows the sign-in explanation inline');
   await ctx.close();
 });
 
@@ -3006,7 +3062,7 @@ await test('accounts: title chip shows the signed-in name, Sign in button shows 
   await ctx.close();
 });
 
-await test('accounts: title Sign in button starts Google sign-in', async () => {
+await test('accounts: title Sign in button opens the Friends panel sign-in flow', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, userAgent: IPHONE_UA });
   const page = await ctx.newPage();
   await page.addInitScript(() => { localStorage.setItem('gb_tut_done', '1'); });
@@ -3014,7 +3070,80 @@ await test('accounts: title Sign in button starts Google sign-in', async () => {
   await page.goto(`http://localhost:${PORT}/?test=1`);
   await page.waitForSelector('#btn-play');
   await page.click('#btn-title-signin');
-  await waitFor(async () => (await page.evaluate(() => window.__fakeAuthCalls)).includes('popup'), 5000, 'Google pop-up started from the title button');
+  ok(await page.locator('#account.show').isVisible(), 'Friends panel opens from the title Sign in button');
+  eq((await page.evaluate(() => window.__fakeAuthCalls)).length, 0, 'title button no longer jumps straight into Google sign-in');
+  ok(await page.locator('#btn-sign-google').isVisible(), 'Google option at the top of the panel');
+  ok(await page.locator('#btn-sign-facebook').isVisible(), 'Facebook option at the top of the panel');
+  ok(await page.locator('#acct-email-input').isVisible(), 'email option at the top of the panel');
+  await ctx.close();
+});
+
+await test('accounts: email sign-up + sign-in round-trip (stubbed Firebase)', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => { localStorage.setItem('gb_tut_done', '1'); });
+  await page.addInitScript(installFakeFirebaseRedirect);
+  await page.goto(`http://localhost:${PORT}/?test=1`);
+  await page.waitForSelector('#btn-play');
+  // Unknown email: sign-in refuses with user-not-found.
+  const noUser = await page.evaluate(() => window.__gb.signInEmail('new@example.com', 'secret1'));
+  eq(noUser.ok, false, 'sign-in before sign-up refused');
+  eq(noUser.reason, 'auth/user-not-found', 'user-not-found reason');
+  // Weak password: sign-up refuses.
+  const weak = await page.evaluate(() => window.__gb.signUpEmail('new@example.com', '123'));
+  eq(weak.ok, false, 'weak password refused');
+  eq(weak.reason, 'auth/weak-password', 'weak-password reason');
+  // Sign up: lands signed in as an email account.
+  const up = await page.evaluate(() => window.__gb.signUpEmail('new@example.com', 'secret1'));
+  eq(up.ok, true, 'sign-up ok: ' + JSON.stringify(up));
+  await waitFor(async () => (await page.evaluate(() => window.__gb.accounts())).signedIn === true, 5000, 'signed in after sign-up');
+  const st = await page.evaluate(() => window.__gb.accounts());
+  eq(st.provider, 'email', 'provider is email after sign-up');
+  eq(st.email, 'new@example.com', 'signed-in email shows in state');
+  // Duplicate sign-up refuses with email-already-in-use.
+  const dup = await page.evaluate(() => window.__gb.signUpEmail('new@example.com', 'secret1'));
+  eq(dup.ok, false, 'duplicate sign-up refused');
+  eq(dup.reason, 'auth/email-already-in-use', 'email-already-in-use reason');
+  // Sign out, wrong password refuses, right password signs back in.
+  await page.evaluate(() => window.__gb.signOut());
+  await waitFor(async () => (await page.evaluate(() => window.__gb.accounts())).signedIn === false, 5000, 'signed out');
+  const wrong = await page.evaluate(() => window.__gb.signInEmail('new@example.com', 'nope123'));
+  eq(wrong.ok, false, 'wrong password refused');
+  eq(wrong.reason, 'auth/wrong-password', 'wrong-password reason');
+  const back = await page.evaluate(() => window.__gb.signInEmail('new@example.com', 'secret1'));
+  eq(back.ok, true, 'sign-in ok');
+  await waitFor(async () => (await page.evaluate(() => window.__gb.accounts())).provider === 'email', 5000, 'email provider after sign-in');
+  // Panel proof: the signed-in line + card name the email account, and
+  // the email form steps aside for the Sign out button.
+  await page.click('#btn-account');
+  ok((await page.locator('#acct-signed-in').textContent()).includes('Signed in with email as new@example.com'), 'panel names the email account');
+  eq(await page.locator('#acct-sub').textContent(), 'Signed in with email', 'card shows email sign-in');
+  ok(await page.locator('#acct-email').isHidden(), 'email form hidden while signed in');
+  ok(await page.locator('#btn-sign-out').isVisible(), 'sign-out visible when signed in');
+  await ctx.close();
+});
+
+await test('accounts: email form in the panel signs up and reports errors inline (stubbed Firebase)', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => { localStorage.setItem('gb_tut_done', '1'); });
+  await page.addInitScript(installFakeFirebaseRedirect);
+  await page.goto(`http://localhost:${PORT}/?test=1`);
+  await page.waitForSelector('#btn-play');
+  await page.click('#btn-account');
+  // Empty form: a plain prompt on the email line, no sign-in attempt.
+  await page.click('#btn-sign-email');
+  ok((await page.locator('#acct-email-msg').textContent()).includes('Enter your email'), 'empty form prompts inline');
+  // Unknown email: the user-not-found guidance lands on the email line.
+  await page.fill('#acct-email-input', 'form@example.com');
+  await page.fill('#acct-password-input', 'secret1');
+  await page.click('#btn-sign-email');
+  await waitFor(async () => (await page.locator('#acct-email-msg').textContent()).includes('Create account'), 5000, 'user-not-found guidance inline');
+  // Create the account from the form: toast + signed in.
+  await page.click('#btn-signup-email');
+  await waitFor(async () => (await page.evaluate(() => window.__gb.accounts())).signedIn === true, 5000, 'signed in via the form');
+  eq(await page.locator('#toast').textContent(), 'Signed in', 'sign-up toast');
+  eq((await page.evaluate(() => window.__gb.accounts())).provider, 'email', 'email provider via the form');
   await ctx.close();
 });
 
