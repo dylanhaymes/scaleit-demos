@@ -1,10 +1,10 @@
-import { N, dealTray, fits, fitsAnywhere, helperEligible, levelFor, TIMER, POWERUPS, timeForClear, powerUpPoints, LEVEL_EVERY, rollVariant } from './difficulty.js';
+import { N, dealTray, fits, fitsAnywhere, helperEligible, levelFor, TIMER, POWERUPS, timeForClear, LEVEL_EVERY, rollVariant } from './difficulty.js';
 import { xpForGame, playerLevelFor, playerProgress, nextReward, rewardsForLevel } from './progress.js';
 import { Ads } from './ads.js';
 import { Analytics } from './analytics.js';
 import { Sfx, Music } from './audio.js';
 import { Haptics } from './haptics.js';
-import { COMBO_GRACE, BOARD_CLEAR_BONUS, clearPoints } from './scoring.js';
+import { COMBO_GRACE, BOARD_CLEAR_BONUS, clearPoints, placementPoints, powerUpPoints } from './scoring.js';
 import { dailyRng, localDateKey, hashSeed, makeRng } from './rng.js';
 import { SHAPES, makePiece, setActivePalette } from './pieces.js';
 import { APP_NAME } from './brand.js';
@@ -62,7 +62,7 @@ const SAVE_KEY = 'gb_save', SAVE_V = 2;
 // ---------- State ----------
 const S = {
   board: [], tray: [null, null, null], score: 0, shownScore: 0, combo: 0, sinceClear: 0, maxCombo: 0,
-  lines: 0, placed: 0, puUsed: 0, boardClearsGame: 0, helperAvailable: false, running: false, gamesThisSession: 0,
+  lines: 0, placed: 0, puUsed: 0, boardClearsGame: 0, helperAvailable: false, running: false, gamesThisSession: 0, gamesFinished: 0,
   startBest: 0, startedAt: 0, mode: 'classic', dateKey: null, rng: Math.random, variant: 'relaxed',
   // Challenge game (Update 3, batch 3): the challenge doc id, the score to
   // beat (the opponent's best so far, 0 if they haven't played), their name,
@@ -442,6 +442,17 @@ function draw(t) {
       const d = ts * 0.95;
       const hx = cx + (sh.w * ts) / 2 - d * 0.25, hy = cy - (sh.h * ts) / 2 + d * 0.25;
       g.drawImage(Sprites.star('#ffd21f'), hx - d / 2, hy - d / 2, d, d);
+      // The spec's mark (difficulty rule 4: the helper is "marked with a
+      // ✦") drawn literally on the badge — dark amber on the gold star
+      // so the glyph reads at tray size. (Dec 9, 2026 review fix: the
+      // badge alone was a gold star, not the specified ✦.)
+      g.save();
+      g.fillStyle = '#8a5a00';
+      g.font = `bold ${Math.round(d * 0.58)}px 'Baloo 2', sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('✦', hx, hy + d * 0.04);
+      g.restore();
     }
   }
   // Tutorial: highlight the exact target cells + the expected tray piece.
@@ -799,7 +810,7 @@ function place(slot, r, c) {
   const sh = piece.shape;
   for (const [dr, dc] of sh.cells) { S.board[r + dr][c + dc] = piece.color; fx.placedFlash.push({ r: r + dr, c: c + dc, t: 0 }); fx.squash.push({ r: r + dr, c: c + dc, t: 0 }); }
   S.tray[slot] = null; S.placed++;
-  let gained = sh.cells.length;
+  let gained = placementPoints(sh.cells.length);
   const { rows, cols } = wouldClearNow();
   const lines = rows.length + cols.length;
   if (lines) {
@@ -855,7 +866,7 @@ function place(slot, r, c) {
     Sfx.clear(lines, S.combo); Haptics.medium();
     fx.shake = 4 + lines * 3;
     Analytics.log('lines_cleared', { lines, combo: S.combo, pts });
-    if (boardCleared) { gained += BOARD_CLEAR_BONUS; S.boardClearsGame++; store.boardClears = store.boardClears + 1; popup('Board clear +300', L.w / 2, lane(0.70), '#ffd166', 32, 0.44); Sfx.boardClear(); Analytics.log('board_clear', {}); }
+    if (boardCleared) { gained += BOARD_CLEAR_BONUS; S.boardClearsGame++; store.boardClears = store.boardClears + 1; popup(`Board clear +${BOARD_CLEAR_BONUS}`, L.w / 2, lane(0.70), '#ffd166', 32, 0.44); Sfx.boardClear(); Analytics.log('board_clear', {}); }
   } else {
     Sfx.place(); Haptics.light();
     S.sinceClear++;
@@ -1173,6 +1184,11 @@ function onNoMoves(reason) {
 async function finishGame(reason) {
   clearSave();
   cancelArmed();
+  // Completed games this session — the interstitial guard ("never after
+  // the first game") counts FINISHED games, not started/restored ones:
+  // an abandoned or restored first game must not unlock an ad after the
+  // player's first completed game (Dec 9, 2026 review fix).
+  S.gamesFinished++;
   if (Music.setUrgency) Music.setUrgency(false);
   const daily = S.mode === 'daily';
   // One-and-done (Dylan, Nov 12): finishing the daily marks today done, so
@@ -1273,7 +1289,7 @@ async function finishGame(reason) {
   // Never after the first game of a session, at least 2 minutes since the
   // last one. Timeout-guarded (10 s) so a hung ad can never trap the
   // player: the game-over panel always appears.
-  await Promise.race([Ads.maybeInterstitialAtGameEnd(S.gamesThisSession), sleepMs(10000)]);
+  await Promise.race([Ads.maybeInterstitialAtGameEnd(S.gamesFinished), sleepMs(10000)]);
   // A new best gets its own beat: the badge pops over the board first (the
   // same medallion as the panel badge), then the panel opens with the badge
   // inside it. Showing both at once stacks two badges on top of each other
@@ -1729,7 +1745,13 @@ $('btn-delete-account').onclick = async () => {
   btn.textContent = 'Delete account…';
   btn.classList.remove('armed-danger');
   const res = await Accounts.deleteAccount();
-  if (res.ok) {
+  if (res.ok && res.partial) {
+    refreshTitle();
+    renderPlayerCard();
+    refreshAccountUI();
+    show('settings', false);
+    toast('Account deleted — some cloud data could not be removed');
+  } else if (res.ok) {
     refreshTitle();
     renderPlayerCard();
     refreshAccountUI();
@@ -2581,7 +2603,7 @@ else if ('serviceWorker' in navigator && location.protocol === 'https:') navigat
 // ---------- Test hooks (read-only layout + state; mutation only with ?test=1) ----------
 window.__gb = {
   layout: () => ({ ...L }),
-  state: () => ({ board: S.board.map((r) => r.map(Boolean)), tray: S.tray.map((p) => p && { id: p.shape.id, cells: p.shape.cells, w: p.shape.w, h: p.shape.h, helper: p.helper }), score: S.score, combo: S.combo, lines: S.lines, running: S.running, placed: S.placed, mode: S.mode, dateKey: S.dateKey, helperAvailable: S.helperAvailable, tutorialStep: Tutorial.step, timeLeft: Math.round(S.timeLeft * 10) / 10, timerStarted: S.timerStarted, charges: { ...S.charges }, variant: S.variant, autoSaving: S.autoSaving, armed: S.armed, sweepMode: S.sweepMode, musicOn: Music.on, musicBpm: Music.bpm, musicLoopSeconds: Music.loopSeconds, musicLoopEvents: Music.loopEvents, musicUrgency: Music.urgency, audioState: Music.ctxState, audioTime: Music.ctxTime, musicScheduled: Music.scheduled, musicScheduler: Music.schedulerOn, musicGain: Music.busGain, musicBaseGain: Music.baseGain, sfxMuted: Sfx.muted, spritesReady: Sprites.ready, timerPaused: timerPaused(), level: S.level, xp: store.xp, playerLevel: playerLevelFor(store.xp), pack: selectedPack(), packMaterial: Sprites.packMaterial, reducedMotion: reducedMotion(), countdownVisible: $('countdown').classList.contains('on'), countdownText: $('countdown').dataset.secs || '', heroTypeReady: Sprites.heroReady,
+  state: () => ({ board: S.board.map((r) => r.map(Boolean)), tray: S.tray.map((p) => p && { id: p.shape.id, cells: p.shape.cells, w: p.shape.w, h: p.shape.h, helper: p.helper }), score: S.score, combo: S.combo, lines: S.lines, running: S.running, placed: S.placed, gamesFinished: S.gamesFinished, mode: S.mode, dateKey: S.dateKey, helperAvailable: S.helperAvailable, tutorialStep: Tutorial.step, timeLeft: Math.round(S.timeLeft * 10) / 10, timerStarted: S.timerStarted, charges: { ...S.charges }, variant: S.variant, autoSaving: S.autoSaving, armed: S.armed, sweepMode: S.sweepMode, musicOn: Music.on, musicBpm: Music.bpm, musicLoopSeconds: Music.loopSeconds, musicLoopEvents: Music.loopEvents, musicUrgency: Music.urgency, audioState: Music.ctxState, audioTime: Music.ctxTime, musicScheduled: Music.scheduled, musicScheduler: Music.schedulerOn, musicGain: Music.busGain, musicBaseGain: Music.baseGain, sfxMuted: Sfx.muted, spritesReady: Sprites.ready, timerPaused: timerPaused(), level: S.level, xp: store.xp, playerLevel: playerLevelFor(store.xp), pack: selectedPack(), packMaterial: Sprites.packMaterial, reducedMotion: reducedMotion(), countdownVisible: $('countdown').classList.contains('on'), countdownText: $('countdown').dataset.secs || '', heroTypeReady: Sprites.heroReady,
     layout: { size: L.size, cell: Math.round(L.cell * 10) / 10, bx: Math.round(L.bx * 10) / 10, by: Math.round(L.by * 10) / 10, trayX: Math.round(L.trayX * 10) / 10, trayY: Math.round(L.trayY * 10) / 10, trayH: Math.round(L.trayH * 10) / 10, slotW: Math.round(L.slotW * 10) / 10, trayCellMax: Math.round(L.trayCell * 10) / 10, stageW: L.w, stageH: L.h },
     dragScale: drag ? Math.round(drag.scale * 100) / 100 : null, dragStartScale: drag ? Math.round(drag.startScale * 100) / 100 : null }),
   // Accounts (Update 3, batch 1): read-only state for tests.

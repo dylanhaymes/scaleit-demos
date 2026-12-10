@@ -503,50 +503,80 @@ export const Accounts = {
   },
 
   // --- Account deletion (two-step in the UI; this does the wipe) ---
-  // Cloud first (player doc + their score/challenge docs + the auth user),
-  // then local identity + progress. If the cloud step fails, nothing is
-  // wiped locally so the player can retry. Returns { ok, reason? }.
+  // Every remote step is attempted independently and failures are
+  // COLLECTED, never fatal: the old flow ran the challenge deletes in
+  // one batch that the rules (challenges are never deletable) always
+  // rejected, so the whole wipe aborted — player doc and scores already
+  // gone, auth user never deleted, local data never wiped — for anyone
+  // who had ever played a challenge (Dec 9, 2026 review fix).
+  // Challenges are SCRUBBED, not deleted: my name becomes
+  // 'Deleted player' and my scores entry is removed, preserving the
+  // opponent's record (the rules allow exactly this). Friend requests
+  // are deleted in BOTH directions (the rules allow sender or receiver
+  // to delete). The auth user is deleted last; then the local wipe runs
+  // regardless. Returns { ok: true } on a clean wipe, or
+  // { ok: true, partial: true, failed: [...] } when some remote data
+  // survived — the UI says so honestly. The one hard stop is
+  // auth/requires-recent-login on the auth-user delete: nothing local
+  // is wiped then, so the player can re-auth and retry the whole flow
+  // (every step is idempotent — already-deleted docs just come back
+  // empty).
   async deleteAccount() {
     const fb = await this.ensureFirebase();
+    const failed = [];
     if (fb && fb.user) {
-      try {
-        const uid = fb.user.uid;
-        const db = fb.db;
-        await db.collection(COLLECTIONS.players).doc(uid).delete();
-        // Friend-code directory entry, best-effort in its own try so a
-        // failed delete never aborts the rest of the wipe (the rules
-        // make it owner-only, so no other player can delete it either —
-        // a stale entry can only linger after a failed call).
-        if (this.profile?.friendCode) {
-          try { await db.collection(COLLECTIONS.friendCodes).doc(this.profile.friendCode).delete(); } catch {}
-        }
-        for (const coll of [COLLECTIONS.scoresDaily, COLLECTIONS.scoresWeekly]) {
-          const snap = await db.collection(coll).where('uid', '==', uid).get();
-          const batch = db.batch();
-          snap.forEach((d) => batch.delete(d.ref));
-          if (!snap.empty) await batch.commit();
-        }
+      const uid = fb.user.uid;
+      const db = fb.db;
+      const attempt = async (label, fn) => { try { await fn(); } catch { failed.push(label); } };
+      const deleteQuery = async (coll, field) => {
+        const snap = await db.collection(coll).where(field, '==', uid).get();
+        if (snap.empty) return;
+        const batch = db.batch();
+        snap.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      };
+      await attempt('profile', () => db.collection(COLLECTIONS.players).doc(uid).delete());
+      // Friend-code directory entry (owner-only delete under the rules,
+      // so a failure here can only linger, never be cleaned by others).
+      if (this.profile?.friendCode) {
+        await attempt('friend-code', () => db.collection(COLLECTIONS.friendCodes).doc(this.profile.friendCode).delete());
+      }
+      await attempt('scores', async () => {
+        for (const coll of [COLLECTIONS.scoresDaily, COLLECTIONS.scoresWeekly]) await deleteQuery(coll, 'uid');
+      });
+      await attempt('friend-requests', async () => {
+        for (const field of ['fromUid', 'toUid']) await deleteQuery(COLLECTIONS.friendRequests, field);
+      });
+      await attempt('challenges', async () => {
         for (const field of ['fromUid', 'toUid']) {
           const snap = await db.collection(COLLECTIONS.challenges).where(field, '==', uid).get();
-          const batch = db.batch();
-          snap.forEach((d) => batch.delete(d.ref));
-          if (!snap.empty) await batch.commit();
+          for (const d of snap.docs) {
+            const ch = d.data();
+            const scores = { ...(ch.scores || {}) };
+            delete scores[uid];
+            const scrub = { scores };
+            if (ch.fromUid === uid) scrub.fromName = 'Deleted player';
+            if (ch.toUid === uid) scrub.toName = 'Deleted player';
+            await d.ref.update(scrub);
+          }
         }
+      });
+      try {
         await fb.user.delete();
       } catch (e) {
         // Deleting needs a recent sign-in; an old session must re-auth
         // first (sign out + back in) instead of retrying blindly.
         if (e && e.code === 'auth/requires-recent-login') return { ok: false, reason: 'reauth-required' };
-        return { ok: false, reason: 'cloud-delete-failed' };
+        failed.push('auth-user');
       }
     }
     for (const k of ACCOUNT_DATA_KEYS) { try { localStorage.removeItem(k); } catch {} }
     this.fb = null;
     this.profile = this.freshGuestProfile();
     this.saveProfile();
-    Analytics.log('account_deleted', {});
+    Analytics.log('account_deleted', { partial: failed.length > 0 });
     this._notify();
-    return { ok: true };
+    return failed.length ? { ok: true, partial: true, failed } : { ok: true };
   },
 
   debugState() {

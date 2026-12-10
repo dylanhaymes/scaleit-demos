@@ -28,8 +28,13 @@
  *    variant that day / for that challenge) — the same distribution for
  *    everyone, never ads, spend, history, device or country.
  * 3. Fair deal: when a new tray of 3 is dealt, if none of the 3 pieces fits
- *    anywhere on the board, the tray is re-rolled (up to 5 tries). This helps
+ *    anywhere on the board, the tray is re-rolled (up to 200 tries); if
+ *    every re-roll still misses, the tray is built around the first pool
+ *    piece that does fit. So whenever any piece in the pool fits the
+ *    board, the dealt tray always contains a fitting piece. This helps
  *    every player equally and never depends on anything but the board.
+ *    (Strengthened Dec 9, 2026: the old 5-re-roll cap could still deal
+ *    an unplayable tray.)
  * 4. Comeback helper: if your last 2 finished games both ended below 50% of
  *    your best score (and your best is at least 300), then ONCE in your next
  *    game, the first time a tray is dealt while the board is at least 45% full,
@@ -77,6 +82,11 @@
 import { SHAPES, makePiece } from './pieces.js';
 import { BOARD_CLEAR_BONUS } from './scoring.js';
 
+// Points values live ONLY in scoring.js (rule 6). powerUpPoints is
+// re-exported here so existing importers keep working; new code should
+// import it from scoring.js directly.
+export { powerUpPoints } from './scoring.js';
+
 export const N = 8;
 
 export const WEIGHTS = {
@@ -88,7 +98,11 @@ export const WEIGHTS = {
   huge:  [0.4, 1.4],
 };
 export const LEVEL_EVERY = 15;
-export const FAIR_REROLLS = 5;
+// Fair-deal re-roll budget (rule 3): a tray with no fitting piece is
+// re-rolled up to this many times; if every re-roll still misses, the
+// tray is built around a piece that fits (see dealTray), so a fitting
+// tray is guaranteed whenever any pool piece fits the board.
+export const FAIR_REROLLS = 200;
 export const HELPER = { lossesNeeded: 2, belowFractionOfBest: 0.5, minBest: 300, boardFill: 0.45 };
 
 // ---- Timer (same numbers for everyone; never per-player, never ad-based) ----
@@ -111,7 +125,8 @@ export function timeForClear(lines) {
 // (bomb, sweep, reshuffle, star) and the player holds at most 3 in total.
 // Charges do not carry between games. Daily uses the same rules.
 // Power-up clears score 10 points per cell, with no combo multiplier, and do
-// not count toward earning more power-ups (no earn loops).
+// not count toward earning more power-ups (no earn loops). The points value
+// itself is powerUpPoints in scoring.js — the only source of points.
 // NOTE on wording: "add 15 s back by clearing lines" is covered by the
 // +6 s per line above plus the Time Star's +15 s — there is no separate
 // +15 s per clear.
@@ -125,13 +140,12 @@ export const POWERUPS = {
     star: { name: 'Time Star', icon: 'clock', hint: '+15 seconds.' },
   },
 };
-export function powerUpPoints(cells) { return 10 * cells; }
 
 export const RULES_TEXT = [
   `Level goes up by 1 every ${LEVEL_EVERY} pieces you place. Everyone gets the same curve.`,
   'Higher levels shift the random mix toward bigger, more awkward pieces and away from tiny ones.',
   'Difficulty mix: about 2 in 3 games are Relaxed — the piece mix runs a touch easier — and about 1 in 3 is Spicy — a touch harder. Which one you get is picked at random when the game starts, the same odds for everyone, and it never depends on ads, purchases, or how you have played before. The game tells you which one it is when it starts.',
-  `Fair deal: if none of a new tray's 3 pieces fits anywhere, the tray is re-rolled (up to ${FAIR_REROLLS} tries).`,
+  `Fair deal: if none of a new tray's 3 pieces fits anywhere, the tray is re-rolled — and if the re-rolls keep missing, the tray is built around a piece that does fit. Whenever any piece can fit the board, your tray always has one that does.`,
   `Comeback helper: after ${HELPER.lossesNeeded} games in a row under half your best, your next game gets one helper piece (marked ✦) that fits and clears a line when the board gets crowded. Once per game.`,
   'Daily challenge: same rules and scoring, but everyone plays the same pieces for the same moves today. No helper piece in the daily. It keeps its own best score per day.',
   `How the timer works: every game starts with ${TIMER.start} seconds on the labelled TIME bar above the board. Each line you clear adds ${TIMER.perLine} seconds, plus ${TIMER.extraPerLine} more per extra line on a multi-line clear (2 lines = +${timeForClear(2)} s, 3 lines = +${timeForClear(3)} s). The bar caps at ${TIMER.cap} seconds. From ${TIMER.lowSeconds} seconds a big countdown shows and a gentle tick sounds. When it runs out, a held Time Star saves you automatically — one charge, +${POWERUPS.timeStarSeconds} seconds, with a "SAVED!" banner — and play continues. With no Time Star held, the game ends, just like having no moves left. Levelling up mid-game adds ${TIMER.levelUpBonus} seconds. The timer pauses during the tutorial, pause, settings, ads, and when the app is in the background. The same numbers apply to everyone.`,
@@ -151,14 +165,19 @@ export function levelFor(placed) { return Math.min(10, Math.floor(placed / LEVEL
 // EFFECTIVE level used for the piece mix in dealTray — never the displayed
 // level, level-up timing, timer, scoring or earn rules. Same distribution
 // for everyone; never ads, spend, history, device or country.
-// Calibrated by sim (tests/sim1.mjs, 300 games each, vs the Update 5
-// baseline 123 s / 41 placed / 12 lines): relaxed shift -0.5 -> 141 s / 47 /
-// 15, spicy shift +1.5 -> 114 s / 38 / 12, the 2/3+1/3 mix -> 132 s / 44 /
-// 15. (Removing the 30 s charge expiry alone moved the no-variant baseline
-// to 138 s / 46 / 16, so the mix lands ~7% easier than Update 5 on length
-// and placed; lines move more because persistent charges auto-save — and
-// clear lines — instead of expiring.)
-export const VARIANT_MIX_SHIFT = { relaxed: -0.5, spicy: 1.5 };
+// Calibrated by sim (tests/sim1.mjs, 300 games each, Dec 9, 2026 —
+// re-run for the review fix batch after the fair-deal guarantee landed;
+// the guaranteed deal did not move the baseline). No-variant baseline:
+// median 138 s / 46 placed / 16 lines, mean 50.7 placed. Relaxed shift
+// -1.6 -> median 150 s / 50 / 16 (+8.7% length), mean 56.5 placed
+// (+11.4%). Spicy shift +0.7 -> median 132 s / 44 / 14 (-4.3% length),
+// mean 48.0 placed (-5.3%). Both variants land within ~1.5 points of
+// the disclosed ~10% easier / 5% harder on both measures. The 2/3+1/3
+// mix -> median 138 s / 46 / 14, mean 54.5 placed (net ~5% easier on
+// mean length). History: the original shifts (-0.5 / +1.5, Nov 2026)
+// measured +2% / -17% against this same baseline — the magnitudes the
+// Dec 9, 2026 review flagged as overshooting the disclosed values.
+export const VARIANT_MIX_SHIFT = { relaxed: -1.6, spicy: 0.7 };
 export function rollVariant(rng = Math.random) { return rng() < 1 / 3 ? 'spicy' : 'relaxed'; }
 
 function weightsFor(level) {
@@ -225,11 +244,19 @@ function findHelper(board) {
 export function dealTray({ board, placed, helperAvailable, variant }, rng = Math.random) {
   const level = levelFor(placed);
   const mixLevel = Math.max(0, Math.min(10, level + (VARIANT_MIX_SHIFT[variant] || 0)));
-  let tray, rerolls = 0;
-  for (;;) {
-    tray = [0, 1, 2].map(() => makePiece(randomShape(mixLevel, rng), rng));
-    if (tray.some((p) => fitsAnywhere(board, p.shape)) || rerolls >= FAIR_REROLLS) break;
+  const deal = () => [0, 1, 2].map(() => makePiece(randomShape(mixLevel, rng), rng));
+  let tray = deal(), rerolls = 0;
+  while (!tray.some((p) => fitsAnywhere(board, p.shape)) && rerolls < FAIR_REROLLS) {
+    tray = deal();
     rerolls++;
+  }
+  if (!tray.some((p) => fitsAnywhere(board, p.shape))) {
+    // Every re-roll missed (rule 3): build the tray around the first
+    // pool piece that fits, keeping the other slots from the last deal.
+    // If NO pool piece fits the board at all, the last deal stands —
+    // the board is genuinely dead and the no-moves path ends the game.
+    const anchor = SHAPES.find((s) => fitsAnywhere(board, s));
+    if (anchor) tray[0] = makePiece(anchor, rng);
   }
   let helperUsed = false;
   if (helperAvailable && fillRatio(board) >= HELPER.boardFill) {

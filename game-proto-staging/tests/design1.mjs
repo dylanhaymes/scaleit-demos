@@ -4056,6 +4056,294 @@ await test('update4 stats: a scripted game lands in the stats, streak and panels
   await ctx.close();
 });
 
+// ---------- Review fix batch (Dec 9, 2026) ----------
+// Full-store fake for the account-deletion tests. Models the NEW
+// firestore.rules behaviour deletion depends on:
+//  - challenges can NEVER be deleted (doc.delete and batch delete on a
+//    challenge throw permission-denied) — the old client died on this;
+//  - challenge updates (the account-deletion scrub) are allowed;
+//  - friendRequests may be deleted by sender or receiver;
+//  - scores / players / friendCodes delete normally;
+//  - window.__fakeFailCollection makes one collection's deletes throw,
+//    to prove a single failed step no longer aborts the wipe.
+// Seed with window.__fakeSeedDb = { collection: { id: data } } in an
+// earlier init script; inspect afterwards via window.__fakeDbStore.
+function installFakeFirebaseFull() {
+  const calls = [];
+  window.__fakeAuthCalls = calls;
+  const fakeUser = {
+    uid: 'google-uid-1', displayName: 'Dylan', email: 'dylan@example.com', isAnonymous: false,
+    providerData: [{ providerId: 'google.com' }],
+    delete: async () => { window.__fakeUserDeleted = true; fakeAuth.currentUser = null; },
+  };
+  window.__fakeUser = fakeUser;
+  const store = window.__fakeDbStore = { players: {}, friendCodes: {}, scores_daily: {}, scores_weekly: {}, challenges: {}, friendRequests: {} };
+  if (window.__fakeSeedDb) {
+    for (const [coll, docs] of Object.entries(window.__fakeSeedDb)) for (const [id, data] of Object.entries(docs)) store[coll][id] = { ...data };
+    window.__fakeSeedDb = null;
+  }
+  function docRef(coll, id) {
+    return {
+      id,
+      get: async () => { const d = store[coll][id]; return d ? { exists: true, id, data: () => ({ ...d }) } : { exists: false, id, data: () => ({}) }; },
+      set: async (data, opts) => { store[coll][id] = opts && opts.merge ? { ...(store[coll][id] || {}), ...data } : { ...data }; },
+      update: async (data) => { store[coll][id] = { ...(store[coll][id] || {}), ...data }; },
+      delete: async () => {
+        if (coll === 'challenges') throw { code: 'permission-denied' }; // rules: challenges are never deletable
+        if (coll === window.__fakeFailCollection) throw { code: 'unavailable' };
+        delete store[coll][id];
+      },
+    };
+  }
+  function query(coll, filters) {
+    return {
+      where(f, o, v) { return query(coll, [...filters, { f, o, v }]); },
+      orderBy() { return this; },
+      limit() { return this; },
+      get: async () => {
+        const docs = Object.entries(store[coll])
+          .filter(([, d]) => filters.every(({ f, o, v }) => (o === '==' ? d[f] === v : o === 'in' ? v.includes(d[f]) : true)))
+          .map(([id, d]) => ({ id, exists: true, ref: docRef(coll, id), data: () => ({ ...d }) }));
+        return { empty: docs.length === 0, docs, forEach(fn) { docs.forEach(fn); } };
+      },
+    };
+  }
+  const fakeDb = {
+    collection(name) {
+      return {
+        doc: (id) => docRef(name, id),
+        where: (f, o, v) => query(name, [{ f, o, v }]),
+        add: async (doc) => { const id = 'doc-' + Math.random().toString(36).slice(2, 9); store[name][id] = { ...doc }; return { id }; },
+      };
+    },
+    batch() {
+      const ops = [];
+      return {
+        delete(ref) { ops.push({ kind: 'delete', ref }); },
+        set(ref, data, opts) { ops.push({ kind: 'set', ref, data, opts }); },
+        update(ref, data) { ops.push({ kind: 'update', ref, data }); },
+        commit: async () => { for (const op of ops) { if (op.kind === 'delete') await op.ref.delete(); else if (op.kind === 'set') await op.ref.set(op.data, op.opts); else await op.ref.update(op.data); } },
+      };
+    },
+  };
+  const fakeAuth = {
+    currentUser: null,
+    onAuthStateChanged(cb) { window.__fakeAuthCb = cb; return () => {}; },
+    getRedirectResult: async () => {
+      if ((window.__fakeRedirectMode || 'lost') === 'success') {
+        fakeAuth.currentUser = fakeUser;
+        if (window.__fakeAuthCb) setTimeout(() => window.__fakeAuthCb(fakeUser), 0);
+        return { user: fakeUser, credential: null };
+      }
+      return { user: null };
+    },
+    signInWithRedirect: async () => { calls.push('redirect'); },
+    signInWithPopup: async () => { calls.push('popup'); },
+    signInAnonymously: async () => { calls.push('anon'); },
+    signOut: async () => { calls.push('signout'); fakeAuth.currentUser = null; },
+  };
+  function authFn() { return fakeAuth; }
+  authFn.GoogleAuthProvider = class {};
+  authFn.FacebookAuthProvider = class {};
+  authFn.EmailAuthProvider = class { static credential(email, password) { return { providerId: 'password', email, password }; } };
+  window.firebase = { apps: [{}], initializeApp() {}, auth: authFn, firestore: () => fakeDb };
+  window.__fakeAuth = fakeAuth;
+}
+const DELETE_SEED_PROFILE = JSON.stringify({ guestUid: 'guest-x', cloudUid: 'google-uid-1', provider: 'google', displayName: 'Dylan', friendCode: 'ABC123', hideFromGlobal: false, createdAt: Date.now() });
+function deleteSeedDb() {
+  return {
+    players: { 'google-uid-1': { displayName: 'Dylan', friendCode: 'ABC123', hideFromGlobal: false, xp: 10, games: 3, best: 500 } },
+    friendCodes: { ABC123: { uid: 'google-uid-1', displayName: 'Dylan' } },
+    scores_daily: { '2026-12-09_google-uid-1': { uid: 'google-uid-1', date: '2026-12-09', displayName: 'Dylan', score: 500, lines: 10, maxCombo: 2, hideFromGlobal: false } },
+    scores_weekly: { '2026-W50_google-uid-1': { uid: 'google-uid-1', week: '2026-W50', displayName: 'Dylan', score: 500, lines: 10, maxCombo: 2, hideFromGlobal: false } },
+    challenges: {
+      ch1: { fromUid: 'google-uid-1', fromName: 'Dylan', toUid: 'other-1', toName: 'Pal', seed: 'abcdef012345', mode: 'challenge', status: 'done', createdAt: 1, expiresAt: 172800001, scores: { 'google-uid-1': { score: 700, ts: 5 }, 'other-1': { score: 650, ts: 6 } } },
+      ch2: { fromUid: 'other-1', fromName: 'Pal', toUid: 'google-uid-1', toName: 'Dylan', seed: '012345abcdef', mode: 'challenge', status: 'pending', createdAt: 2, expiresAt: 172800002, scores: { 'google-uid-1': { score: 100, ts: 7 } } },
+    },
+    friendRequests: {
+      req1: { fromUid: 'google-uid-1', fromName: 'Dylan', toUid: 'other-1', toName: 'Pal', code: 'ABC123', status: 'pending', createdAt: 1, expiresAt: 604800001 },
+      req2: { fromUid: 'other-1', fromName: 'Pal', toUid: 'google-uid-1', toName: 'Dylan', code: 'XYZ789', status: 'accepted', createdAt: 2, expiresAt: 604800002 },
+    },
+  };
+}
+async function newDeletePage(extraInit) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, userAgent: IPHONE_UA });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    localStorage.setItem('gb_tut_done', '1');
+    localStorage.setItem('gb_auth_redirect', '1'); // as if returning from Google
+    localStorage.setItem('gb_best', '500');
+    window.__fakeRedirectMode = 'success';
+  });
+  if (extraInit) await page.addInitScript(extraInit);
+  await page.addInitScript((profile) => { localStorage.setItem('gb_profile', profile); }, DELETE_SEED_PROFILE);
+  await page.addInitScript((seed) => { window.__fakeSeedDb = seed; }, deleteSeedDb());
+  await page.addInitScript(installFakeFirebaseFull);
+  await page.goto(`http://localhost:${PORT}/?test=1`);
+  await page.waitForSelector('#btn-play');
+  await waitFor(async () => (await page.evaluate(() => window.__gb.accounts())).signedIn === true, 8000, 'signed in for deletion');
+  return { ctx, page };
+}
+
+await test('accounts: deletion completes with challenges + friend requests present (new rules modelled)', async () => {
+  const { ctx, page } = await newDeletePage();
+  const res = await page.evaluate(() => window.__gb.deleteAccount());
+  eq(res.ok, true, 'deletion reports ok');
+  eq(res.partial, undefined, 'deletion is not partial');
+  const store = await page.evaluate(() => window.__fakeDbStore);
+  eq(Object.keys(store.players).length, 0, 'player doc deleted');
+  eq(Object.keys(store.friendCodes).length, 0, 'friend-code entry deleted');
+  eq(Object.keys(store.scores_daily).length + Object.keys(store.scores_weekly).length, 0, 'score docs deleted');
+  eq(Object.keys(store.friendRequests).length, 0, 'friend requests deleted in both directions');
+  // Challenges survive (they are never deletable) but are scrubbed: my
+  // name is the tombstone and my scores entry is gone, while the
+  // opponent's name + score are preserved.
+  eq(Object.keys(store.challenges).length, 2, 'challenge docs preserved');
+  eq(store.challenges.ch1.fromName, 'Deleted player', 'outgoing challenge name scrubbed');
+  eq(store.challenges.ch1.toName, 'Pal', 'opponent name preserved');
+  eq(store.challenges.ch1.scores['google-uid-1'], undefined, 'own scores entry removed');
+  eq(store.challenges.ch1.scores['other-1'].score, 650, 'opponent score preserved');
+  eq(store.challenges.ch2.toName, 'Deleted player', 'incoming challenge name scrubbed');
+  eq(store.challenges.ch2.scores['google-uid-1'], undefined, 'own scores entry removed (incoming)');
+  eq(await page.evaluate(() => window.__fakeUserDeleted), true, 'auth user deleted');
+  const acct = await page.evaluate(() => window.__gb.accounts());
+  eq(acct.signedIn, false, 'back to guest after deletion');
+  eq(acct.provider, 'guest', 'provider reset to guest');
+  eq(await page.evaluate(() => localStorage.getItem('gb_best')), null, 'local progress wiped');
+  await ctx.close();
+});
+
+await test('accounts: one failed remote step no longer aborts deletion (honest partial)', async () => {
+  const { ctx, page } = await newDeletePage(() => { window.__fakeFailCollection = 'scores_daily'; });
+  const res = await page.evaluate(() => window.__gb.deleteAccount());
+  eq(res.ok, true, 'deletion still completes');
+  eq(res.partial, true, 'deletion reports itself partial');
+  ok(Array.isArray(res.failed) && res.failed.includes('scores'), 'the failed step is named: ' + JSON.stringify(res.failed));
+  const store = await page.evaluate(() => window.__fakeDbStore);
+  eq(Object.keys(store.scores_daily).length, 1, 'the failed collection kept its doc');
+  eq(Object.keys(store.players).length, 0, 'other steps still ran (player doc deleted)');
+  eq(Object.keys(store.friendRequests).length, 0, 'friend requests still deleted');
+  eq(store.challenges.ch1.fromName, 'Deleted player', 'challenges still scrubbed');
+  eq(await page.evaluate(() => window.__fakeUserDeleted), true, 'auth user still deleted');
+  eq((await page.evaluate(() => window.__gb.accounts())).signedIn, false, 'local wipe still ran');
+  await ctx.close();
+});
+
+await test('difficulty: fair deal is guaranteed — a fitting tray whenever any piece fits (stress)', async () => {
+  const { page } = await newPage();
+  const res = await page.evaluate(async () => {
+    const d = await import('/js/difficulty.js');
+    const { SHAPES } = await import('/js/pieces.js');
+    let s = 20261209 >>> 0;
+    const rng = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    let checked = 0, violations = 0;
+    for (let b = 0; b < 40; b++) {
+      // Tight boards: 46–62 of 64 cells filled at random.
+      const fill = 46 + Math.floor(rng() * 17);
+      const cells = Array.from({ length: 64 }, (_, i) => i);
+      for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+      const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      for (let i = 0; i < fill; i++) board[Math.floor(cells[i] / 8)][cells[i] % 8] = '#aaa';
+      const anyFit = SHAPES.some((sh) => d.fitsAnywhere(board, sh));
+      for (let k = 0; k < 25; k++) {
+        const { tray } = d.dealTray({ board, placed: 60, helperAvailable: false, variant: undefined }, rng);
+        if (!anyFit) continue;
+        checked++;
+        if (!tray.some((p) => d.fitsAnywhere(board, p.shape))) violations++;
+      }
+    }
+    // Adversarial: a single hole — only the 1-cell piece fits, so nearly
+    // every deal must come from the build-around fallback.
+    const hole = Array.from({ length: 8 }, () => Array(8).fill('#aaa'));
+    hole[3][3] = null;
+    let holeOk = 0;
+    for (let k = 0; k < 50; k++) {
+      const { tray } = d.dealTray({ board: hole, placed: 60, helperAvailable: false, variant: undefined }, rng);
+      if (tray.some((p) => d.fitsAnywhere(hole, p.shape))) holeOk++;
+    }
+    // Determinism in kind: the same seed stream deals the same tray.
+    const det = (seed) => {
+      let x = seed >>> 0;
+      const r = () => { x = (x + 0x6d2b79f5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      return d.dealTray({ board: hole, placed: 0, helperAvailable: false, variant: undefined }, r).tray.map((p) => p.shape.id + ':' + p.color).join(',');
+    };
+    return { checked, violations, holeOk, detSame: det(42) === det(42) };
+  });
+  ok(res.checked > 500, 'stress covered ' + res.checked + ' guaranteed deals');
+  eq(res.violations, 0, 'every guaranteed deal had a fitting piece');
+  eq(res.holeOk, 50, 'single-hole board always deals the fitting piece');
+  ok(res.detSame, 'same seed stream deals the same tray');
+  await page.close();
+});
+
+await test('ads: guard counts finished games only — abandoned + restored first game does not unlock an ad', async () => {
+  const { page } = await newPage();
+  await startClassic(page);
+  // Abandon game 1 mid-play: quit to the title (the run is saved, not
+  // finished), then resume the SAME game via Continue (a restore).
+  await page.click('#btn-menu');
+  await page.click('#btn-menu-home');
+  await waitFor(async () => page.locator('#title.show').isVisible(), 3000, 'title after quit');
+  await page.click('#btn-play');
+  await waitFor(async () => (await page.evaluate(() => window.__gb.state())).running, 5000, 'restored game running');
+  eq((await page.evaluate(() => window.__gb.state())).gamesFinished, 0, 'no finished games yet');
+  // Finish it with the roll forced to hit and the gap cleared: this is
+  // the FIRST completed game, so no ad may fire. Watch the ad overlay
+  // for the whole finish window — the game-over helper would dismiss
+  // an ad, so the assertion samples visibility before waiting.
+  await page.evaluate(() => { window.__gb.ads._lastInterstitial = 0; window.__origRandom = Math.random; Math.random = () => 0.01; });
+  await page.evaluate(() => window.__gb.setTimeLeft(0.3));
+  let adSeen = false;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 3000) {
+    if (await page.locator('#ad.show').isVisible()) { adSeen = true; break; }
+    if (await page.locator('#over.show').isVisible()) break;
+    await sleep(100);
+  }
+  eq(adSeen, false, 'no ad after the first completed game');
+  await waitOverPanel(page);
+  eq((await page.evaluate(() => window.__gb.state())).gamesFinished, 1, 'one finished game counted');
+  // Finish a second game the same way: now the ad fires.
+  await page.click('#btn-again');
+  await waitFor(async () => (await page.evaluate(() => window.__gb.state())).running, 5000, 'game 2 running');
+  await page.evaluate(() => { window.__gb.ads._lastInterstitial = 0; });
+  await page.evaluate(() => window.__gb.setTimeLeft(0.3));
+  await waitFor(async () => page.locator('#ad.show').isVisible(), 8000, 'ad shows after the second completed game');
+  await page.evaluate(() => { Math.random = window.__origRandom; });
+  await waitOverPanel(page);
+  eq((await page.evaluate(() => window.__gb.state())).gamesFinished, 2, 'two finished games counted');
+  await page.close();
+});
+
+await test('helper: the tray helper piece carries the ✦ mark (canvas render path)', async () => {
+  const { page } = await newPage();
+  // Two straight losses under half of a 1000 best: the comeback helper
+  // is eligible for the next classic game.
+  await page.evaluate(() => {
+    localStorage.setItem('gb_best', '1000');
+    localStorage.setItem('gb_history', JSON.stringify([100, 120]));
+    window.__drawnTexts = [];
+    const proto = CanvasRenderingContext2D.prototype;
+    if (!proto.__gbPatched) {
+      const orig = proto.fillText;
+      proto.fillText = function (t, ...rest) { window.__drawnTexts.push(String(t)); return orig.call(this, t, ...rest); };
+      proto.__gbPatched = true;
+    }
+  });
+  await startClassic(page);
+  eq((await page.evaluate(() => window.__gb.state())).helperAvailable, true, 'helper is available');
+  // Crowd the board past 45% with a one-cell gap in a full row, then
+  // reshuffle: the new deal must include the helper piece.
+  await setupBoard(page, ['#######.', '########', '########', '########', '########', '........', '........', '........'], [0, 0, 0]);
+  await page.evaluate(() => window.__gb.setCharges({ reshuffle: 1 }));
+  await page.click('.pu[data-pu="reshuffle"]');
+  await waitFor(async () => (await page.evaluate(() => window.__gb.state())).tray.some((p) => p && p.helper), 5000, 'helper piece in the tray');
+  await sleep(700); // let frames draw the badge + glyph
+  const texts = await page.evaluate(() => window.__drawnTexts);
+  ok(texts.includes('✦'), 'canvas drew the ✦ mark');
+  await page.close();
+});
+
 await test('console: 0 errors across all tests', async () => {
   eq(errors.length, 0, 'console/page errors: ' + errors.slice(0, 5).join(' | '));
 });

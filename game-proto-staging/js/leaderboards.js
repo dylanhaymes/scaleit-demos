@@ -22,9 +22,10 @@
 //   friends, after the other player accepts. The directory only answers
 //   once firestore.rules deploys; until then findByCode returns
 //   'lookup-unavailable' and the UI says so honestly. Friends live in
-//   localStorage (`gb_friends`); the friends board filters the same
-//   public score docs to those uids (+ yourself). No cloud function,
-//   no extra permissions.
+//   localStorage (`gb_friends`); the friends board fetches each friend's
+//   score doc individually (per-doc gets — a hidden friend's doc is
+//   owner-only under the rules and is skipped, never fatal). No cloud
+//   function, no extra permissions.
 // - SAMPLE BOARDS ARE NEVER PRESENTED AS REAL. Guests (and anyone with
 //   `?sample=1`) see a clearly-labelled "Sample leaderboard" built from
 //   deterministic mock data, so the UI is demonstrable without faking
@@ -258,14 +259,29 @@ export const Leaderboards = {
     const coll = collectionFor(board);
     const field = keyField(board);
     try {
-      let q = fb.db.collection(coll).where(field, '==', key);
       if (scope === 'friends') {
-        const uids = [fb.user.uid, ...this.friends().map((f) => f.uid)].slice(0, 10);
+        // Per-doc gets, NOT one query (Dec 9, 2026): the rules make a
+        // hidden player's score doc readable only by its owner, and a
+        // Firestore query fails wholesale when any doc in its result
+        // set is unreadable — one hidden friend would break the whole
+        // friends board. Each doc is fetched by id and skipped on any
+        // error, so a hidden friend simply doesn't appear; nobody else
+        // is affected.
         if (this.friends().length === 0) return { ok: true, entries: [], ownRank: null, sample: false, empty: 'no-friends' };
-        q = q.where('uid', 'in', uids);
-      } else {
-        q = q.where('hideFromGlobal', '==', false);
+        const uids = [fb.user.uid, ...this.friends().map((f) => f.uid)].slice(0, 10);
+        const docs = await Promise.all(uids.map(async (u) => {
+          try {
+            const s = await fb.db.collection(coll).doc(`${key}_${u}`).get();
+            return s.exists ? s.data() : null;
+          } catch { return null; }
+        }));
+        const entries = docs.filter(Boolean).map((v) => ({ uid: v.uid, displayName: v.displayName || 'Player', score: v.score || 0, lines: v.lines || 0, maxCombo: v.maxCombo || 0 }));
+        entries.sort((a, b) => b.score - a.score);
+        const ownIdx = entries.findIndex((e) => e.uid === fb.user.uid);
+        return { ok: true, entries: entries.slice(0, BOARD_LIMIT), ownRank: ownIdx >= 0 ? ownIdx + 1 : null, sample: false, empty: entries.length === 0 ? 'no-scores' : null };
       }
+      let q = fb.db.collection(coll).where(field, '==', key);
+      q = q.where('hideFromGlobal', '==', false);
       const snap = await q.orderBy('score', 'desc').limit(BOARD_LIMIT).get();
       const entries = [];
       snap.forEach((d) => { const v = d.data(); entries.push({ uid: v.uid, displayName: v.displayName || 'Player', score: v.score || 0, lines: v.lines || 0, maxCombo: v.maxCombo || 0 }); });

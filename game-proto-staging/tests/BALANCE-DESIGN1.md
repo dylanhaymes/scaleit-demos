@@ -26,5 +26,12 @@ the weak-play regime, where the timer correctly does not change game length.
 So for good players the timeout binds just before the old no-moves median:
 **median game ≈ 4.5–5.5 min, plausibly inside the 4–6 min target**, with
 timeout as the main ending for strong players and no-moves for weaker ones.
-The specified numbers (90 s start, +6 s/line, +2 s/extra line, 120 s cap)
-were NOT retuned.
+The numbers this note was written against (90 s start, +6 s/line,
++2 s/extra line, 120 s cap) were NOT retuned at the time.
+
+> **Superseded (Dec 9, 2026 review fix):** the shipped TIMER in
+> `js/difficulty.js` is **120 s start, +6 s/line, +2 s/extra line, 150 s
+> cap** (plus +5 s per level-up) — the 90 s start / 120 s cap above are
+> history, not current spec. The estimates in this note were computed
+> against the old numbers and were not recomputed; treat them as the
+> historical record of the Design Update 1 balance pass.

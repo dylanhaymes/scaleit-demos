@@ -1,4 +1,6 @@
-// Ad adapter. Game code only ever calls Ads.showInterstitial().
+// Ad adapter. Game code only ever calls Ads.maybeInterstitialAtGameEnd(...)
+// (from finishGame in main.js) — that is the single entry point, and it
+// internally calls Ads.showInterstitial() when the pacing guards pass.
 // Today the provider is a mock overlay. Later, call Ads.setProvider(...) with an
 // AdMob (Capacitor) or AdSense for Games (H5 adBreak) provider. See PLAN.md.
 //
@@ -63,7 +65,7 @@ const MockProvider = {
 // ---- Interstitial pacing (game end only — Dylan, Nov 12) ----
 // Shown when a game ends, before the game-over panel: a 1-in-INTERSTITIAL_EVERY
 // random roll at each game end (never tied to score, performance or any
-// player state), never after the first game of a session, and never within
+// player state), never after the first completed game of a session, and never within
 // INTERSTITIAL_MIN_GAP_MS of the last one. Never during play. The roll is
 // the only selection mechanism — the old every-Nth-game counter is gone.
 export const INTERSTITIAL_EVERY = 3;
@@ -83,10 +85,11 @@ export const Ads = {
   // Call when a game ends, before the game-over panel. Returns true if an ad
   // ran. Selection is a random 1-in-INTERSTITIAL_EVERY roll — nothing about
   // the game just played (score, lines, mode) may influence it. Guards: never
-  // after the first game of a session, never within INTERSTITIAL_MIN_GAP_MS
-  // of the last interstitial.
-  async maybeInterstitialAtGameEnd(gamesPlayedThisSession) {
-    if (gamesPlayedThisSession <= 1) return false;
+  // after the first COMPLETED game of a session (the caller passes its
+  // finished-games count — started or restored-but-unfinished games do not
+  // count), never within INTERSTITIAL_MIN_GAP_MS of the last interstitial.
+  async maybeInterstitialAtGameEnd(gamesFinishedThisSession) {
+    if (gamesFinishedThisSession <= 1) return false;
     if (this._lastInterstitial && Date.now() - this._lastInterstitial < INTERSTITIAL_MIN_GAP_MS) return false;
     if (Math.random() >= 1 / INTERSTITIAL_EVERY) return false;
     await this.showInterstitial('game_end');
