@@ -1,8 +1,9 @@
 /*
  * Clearbloom difficulty module. These rules are the whole story. They used
  * to be shown to players in a "How difficulty works" screen; that screen
- * was removed (Dylan, Nov 11) — RULES_TEXT below is kept as the canonical
- * rules reference for review, but nothing in the player UI displays it.
+ * was removed (Dylan, Nov 11). RULES_TEXT below is the canonical rules
+ * text, surfaced again in Settings → "How the game works" (Dec 9, 2026,
+ * Make It Real copy/labels pass) — main.js renders it verbatim there.
  *
  * INPUTS this module is allowed to see:
  *   - the current board (which cells are filled)
@@ -151,7 +152,7 @@ export const RULES_TEXT = [
   `How the timer works: every game starts with ${TIMER.start} seconds on the labelled TIME bar above the board. Each line you clear adds ${TIMER.perLine} seconds, plus ${TIMER.extraPerLine} more per extra line on a multi-line clear (2 lines = +${timeForClear(2)} s, 3 lines = +${timeForClear(3)} s). The bar caps at ${TIMER.cap} seconds. From ${TIMER.lowSeconds} seconds a big countdown shows and a gentle tick sounds. When it runs out, a held Time Star saves you automatically — one charge, +${POWERUPS.timeStarSeconds} seconds, with a "SAVED!" banner — and play continues. With no Time Star held, the game ends, just like having no moves left. Levelling up mid-game adds ${TIMER.levelUpBonus} seconds. The timer pauses during the tutorial, pause, settings, ads, and when the app is in the background. The same numbers apply to everyone.`,
   `Scoring: 1 point per cell placed; clearing lines scores 10 points per cleared cell, times the lines cleared at once, times your combo. Clearing the whole board earns a +${BOARD_CLEAR_BONUS} bonus. Your score is exactly what you earned.`,
   `Power-ups, earned only by playing: clear 3 lines at once, or reach every ${POWERUPS.linesMilestone} lines, and you earn one charge (at most ${POWERUPS.maxCharges} held). Charges never expire — they stay until you use them. The ring on an empty slot shows your progress to the next charge (lines cleared toward ${POWERUPS.linesMilestone}). If you run out of moves while holding a charge, the game uses one to save you automatically — Reshuffle first, then the Bomb on the 3x3 that makes the most room for a tray piece, then the Sweep on the fullest row or column — with a "SAVED!" banner. If the timer runs out while you hold a Time Star, the game uses one Time Star to save you instead — +${POWERUPS.timeStarSeconds} seconds, with a "SAVED!" banner, one charge per timeout. Only the Time Star can save a timeout: the Bomb, Sweep and Reshuffle do not add time. Boom Bomb clears a 3x3 area, Eraser Sweep clears one row or column you choose, Shuffle Tray deals a new tray, Time Star adds ${POWERUPS.timeStarSeconds} seconds. Tap a power-up, then tap its target — tap again or the ✕ to cancel. Power-up clears score 10 points per cell with no combo multiplier and never earn more power-ups. Charges reset every game.`,
-  `Levels: your in-game level starts at Level 1 and rises by 1 every ${LEVEL_EVERY} pieces you place (max Level 11) — the labelled LEVEL bar above the TIME bar shows your progress to the next level, and levelling up adds ${TIMER.levelUpBonus} seconds plus a celebration. Your lifetime player level grows from XP (10 per line, 5 per max combo, 25 per game played) and only ever unlocks cosmetic stickers, block skins, board frames and backgrounds — it never changes difficulty, pieces or timing for anyone.`,
+  `Levels: your in-game level starts at Level 1 and rises by 1 every ${LEVEL_EVERY} pieces you place (max Level 11) — the labelled LEVEL bar above the TIME bar shows your progress to the next level, and levelling up adds ${TIMER.levelUpBonus} seconds plus a celebration. Your lifetime player level grows from XP (10 per line, 5 per max combo, 25 per game played) and only ever unlocks cosmetic block skin packs (Gold Star Stickers, Crayon Box, Gummy Garden and Midnight Galaxy) — it never changes difficulty, pieces or timing for anyone.`,
   'Combos: clear lines again within 3 moves to raise your combo — each cleared cell scores more the higher your combo climbs.',
 ];
 

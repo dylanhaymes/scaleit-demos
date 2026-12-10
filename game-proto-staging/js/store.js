@@ -16,19 +16,19 @@ export const TEST_PRODUCTS = [
     id: 'remove_ads',
     name: 'Remove Ads',
     price: '$3.99',
-    blurb: 'No more interstitial ads. Forever.',
+    blurb: 'When the store opens: no more interstitial ads.',
   },
   {
     id: 'cosmetic_pack',
     name: 'Cosmetic Pack',
     price: '$1.99',
-    blurb: 'A set of board + tray skins. Cosmetics only — never gameplay.',
+    blurb: 'When the store opens: a set of board + tray skins. Cosmetics only — never gameplay.',
   },
   {
     id: 'supporter',
     name: 'Supporter Bundle',
     price: '$5.99',
-    blurb: 'Remove Ads + Cosmetic Pack + a supporter badge. Thanks for playing!',
+    blurb: 'When the store opens: Remove Ads + Cosmetic Pack + a supporter badge.',
   },
 ];
 

@@ -155,7 +155,7 @@
     </div>
     <div id="board-friends">
       <span class="acct-label">Your friends</span>
-      <p class="small">Enter a friend's code — you'll see who it is, then send a request. Or share your invite link.</p>
+      <p class="small">Enter a friend's code — you'll see who it is, then send a request. Or share your invite link — opening one shows who it's from before you add them.</p>
       <div class="acct-name-row">
         <input id="friend-code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Friend code">
         <button id="btn-add-friend" class="btn ghost sm">Add friend</button>
@@ -180,7 +180,6 @@
     <h2>Store</h2>
     <p class="small">Test products — purchases are not live yet, so nothing here can be bought or charged.</p>
     <div id="store-products" class="friend-list"></div>
-    <button id="btn-restore" class="btn ghost">Restore Purchases</button>
     <button id="btn-store-close" class="btn big">Done</button>
   </div>
 </div>
@@ -193,7 +192,7 @@
 <div id="skins" class="overlay">
   <div class="panel scroll">
     <h2>Skins</h2>
-    <p class="small">New looks for your blocks — same game, same pieces, just a different style. Unlock more by playing, or find them in the Store.</p>
+    <p class="small">New looks for your blocks — same game, same pieces, just a different style. Unlock more by playing.</p>
     <div id="skins-fav-wrap">
       <span class="acct-label">★ Favorites</span>
       <div id="skins-fav" class="friend-list"></div>
@@ -255,7 +254,7 @@
       <input id="acct-name-input" type="text" maxlength="16" autocomplete="off" placeholder="Your name">
       <button id="btn-name-save" class="btn ghost sm">Save</button>
     </div>
-    <p class="small">Shown on leaderboards. 2–16 letters, no links, nothing rude.</p>
+    <p class="small">Shown on leaderboards. 2–16 letters, no links — a filter catches common bad words.</p>
     <div class="acct-row">
       <div class="acct-info">
         <span class="acct-label">Your friend code</span>
@@ -275,6 +274,7 @@
     <div id="acct-friend-requests" class="friend-list"></div>
     <div id="acct-friend-list" class="friend-list"></div>
     <label class="toggle"><span>Hide me from global leaderboards</span><input type="checkbox" id="set-hide-global"></label>
+    <p class="small" id="hide-global-note">This applies to scores you've already posted on the daily and weekly boards, not just new ones — and turning it off makes those posted scores visible again. You can always see your own scores.</p>
     <p class="small">Signing in saves your progress to your account so it follows you to a new device. Guests keep everything on this device only.</p>
     <button id="btn-acct-close" class="btn big">Done</button>
   </div>
@@ -286,12 +286,13 @@
     <h2>Settings</h2>
     <label class="toggle"><span>Music</span><input type="checkbox" id="set-music"></label>
     <label class="toggle"><span>Sound effects</span><input type="checkbox" id="set-sfx"></label>
-    <label class="toggle"><span>Vibration</span><input type="checkbox" id="set-haptics"></label>
-    <label class="toggle"><span>Reduce motion</span><input type="checkbox" id="set-motion"></label>
-    <label class="toggle"><span>Daily reminder</span><input type="checkbox" id="set-reminder"></label>
+    <label class="toggle"><span>Vibration<br><small id="set-haptics-note">Buzzes when you place pieces and clear lines, where this device supports it.</small></span><input type="checkbox" id="set-haptics"></label>
+    <label class="toggle"><span>Reduce motion<br><small id="set-motion-note">On: always reduce motion in Clearbloom. Off: follow your device's reduce-motion setting.</small></span><input type="checkbox" id="set-motion"></label>
+    <label class="toggle"><span><span id="set-reminder-title">In-game daily reminder</span><br><small id="set-reminder-note">You'll only see it when you open Clearbloom that day (9 AM–9 PM). It can't reach a closed app.</small></span><input type="checkbox" id="set-reminder"></label>
     <button id="btn-tut-again" class="btn ghost">Show tutorial again</button>
+    <button id="btn-rules" class="btn ghost">How the game works</button>
     <button id="btn-set-account" class="btn ghost">Friends</button>
-    <p class="privacy">Privacy: Clearbloom stores your display name, friend code, scores and progress so leaderboards and friends work. Nothing else is collected, nothing is sold, and no ads use your data. Signing out keeps everything on this device. Deleting your account wipes it from the game and the server.</p>
+    <p class="privacy">Privacy: Clearbloom stores your display name, friend code, scores and progress so leaderboards and friends work. Nothing else is collected, nothing is sold, and no ads use your data. Signing out keeps everything on this device. Deleting your account deletes your profile, scores, and friend requests from the server and clears your progress on this device; challenges are scrubbed (your name and scores removed), not deleted. See the full privacy policy for details.</p>
     <p class="privacy-link"><a href="privacy.html" target="_blank" rel="noopener">Read the full privacy policy</a></p>
     <button id="btn-delete-account" class="btn danger">Delete account…</button>
     <button id="btn-set-close" class="btn big">Done</button>
@@ -318,13 +319,41 @@
   <div id="tut-done" class="tut-done hidden"><img alt="" data-icon="star"><span>Nice! You're ready.</span></div>
 </div>
 
-<!-- Ad overlay: the player only ever sees "Advertisement". -->
+<!-- Ad overlay (web/mock provider): labelled as a test ad in the overlay
+     itself — the web version shows placeholder ads, not real ones. -->
 <div id="ad" class="overlay ad">
   <div class="ad-box">
     <div class="ad-tag">Ad</div>
     <div class="ad-body">Advertisement</div>
+    <div class="ad-note">Test ad — the web version shows placeholder ads</div>
     <div class="ad-count" id="ad-count">5</div>
     <button id="ad-close" class="btn ghost">Close</button>
+  </div>
+</div>
+
+<!-- Friend invite link preview: opening an invite link shows who sent it
+     first — nobody is added until the player taps Add friend. Guests get
+     the sign-in prompt instead of an inert add. -->
+<div id="invite" class="overlay">
+  <div class="panel">
+    <h2>Friend invite</h2>
+    <p id="invite-msg" class="small"></p>
+    <div class="friend-preview">
+      <div class="friend-preview-inner"><span class="friend-avatar" id="invite-avatar">?</span><span class="friend-preview-name" id="invite-name">Friend</span><span class="friend-code-sm" id="invite-code"></span></div>
+    </div>
+    <button id="btn-invite-accept" class="btn big">Add friend</button>
+    <button id="btn-invite-signin" class="btn big hidden">Sign in to add friend</button>
+    <button id="btn-invite-decline" class="btn ghost">Not now</button>
+  </div>
+</div>
+
+<!-- How the game works: the canonical RULES_TEXT from js/difficulty.js,
+     rendered by main.js — one source of truth, shown in Settings. -->
+<div id="rules" class="overlay">
+  <div class="panel scroll">
+    <h2>How the game works</h2>
+    <div id="rules-list"></div>
+    <button id="btn-rules-close" class="btn big">Done</button>
   </div>
 </div>
 

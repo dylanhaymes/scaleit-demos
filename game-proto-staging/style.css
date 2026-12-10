@@ -147,6 +147,11 @@ h2{margin:0 0 10px;font-size:28px;font-family:var(--display);font-weight:800;col
 @keyframes bestpop{0%{transform:scale(.3) rotate(-8deg);opacity:0}55%{transform:scale(1.14) rotate(2deg);opacity:1}75%{transform:scale(.96) rotate(-1deg)}100%{transform:scale(1) rotate(0);opacity:1}}
 body.reduced-motion .best-badge{animation:none}
 body.reduced-motion .best-badge::after{display:none}
+/* Make It Real §1.4 (Dec 9, 2026): when reduced motion is in effect — forced
+   by the Settings toggle OR following the device setting — the root class
+   stills CSS animations/transitions app-wide, not just the hand-picked
+   elements above. Canvas motion is gated separately via reducedMotion(). */
+body.reduced-motion *,body.reduced-motion *::before,body.reduced-motion *::after{animation:none!important;transition:none!important}
 .hidden{display:none!important}
 .ring{width:64px;height:64px;margin:10px auto;border-radius:50%;border:5px solid var(--accent);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;font-family:var(--display);color:#7a3c00;background:#fff}
 #log{font-size:10px;background:#fff8e0;padding:8px;border-radius:8px;max-height:200px;overflow:auto;white-space:pre-wrap;border:1px solid #f5c86b}
@@ -154,6 +159,7 @@ body.reduced-motion .best-badge::after{display:none}
 .ad-box{position:relative;width:min(380px,100%);height:min(640px,90vh);background:repeating-linear-gradient(45deg,#222 0 20px,#2a2a2a 20px 40px);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px}
 .ad-tag{position:absolute;top:10px;left:10px;background:#ffd166;color:#000;font-weight:800;padding:2px 8px;border-radius:4px;font-size:12px}
 .ad-body{font-size:22px;font-weight:800;color:#fff}
+.ad-note{font-size:13px;font-weight:600;color:#ffe9a8;margin-top:6px}
 .ad-count{font-size:40px;font-weight:800;color:#ffd166}
 #ad-close{width:auto;padding:12px 26px;font-size:21px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(58,42,26,.92);color:#fff;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;opacity:0;transition:opacity .3s;z-index:60;pointer-events:none}
@@ -180,6 +186,9 @@ body.reduced-motion .best-badge::after{display:none}
 .toggle input{width:46px;height:26px;appearance:none;-webkit-appearance:none;background:rgba(122,60,0,.2);border-radius:999px;position:relative;transition:background .2s;flex:none}
 .toggle input::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 2px 4px rgba(0,0,0,.3)}
 .toggle input:checked{background:#4fd6a8}.toggle input:checked::after{left:23px}
+.toggle input:disabled{opacity:.45}
+.toggle small{display:block;max-width:250px;line-height:1.35;margin-top:2px}
+.toggle.unavailable{opacity:.75}
 .tut{position:fixed;inset:0;z-index:20;pointer-events:none;display:none}
 .tut.show{display:block}
 /* Slim caption pill over the score row (never the board): dots + one short
@@ -453,7 +462,7 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
 .store-blurb{font-size:13px;line-height:1.35;color:var(--muted);margin-top:2px}
 .store-price{font-family:var(--display);font-weight:800;font-size:17px;color:#7a3c00;flex:none}
 .store-test{display:inline-block;background:#7a3c00;color:#ffd21f;border-radius:999px;font-size:11px;font-weight:800;padding:2px 7px;margin-left:6px;vertical-align:2px}
-#btn-restore{margin-top:6px}
+.store-product .btn:disabled,.skin-card .btn:disabled{filter:saturate(.4);opacity:.6;cursor:default}
 
 /* ---- Skins (cosmetics) ---- */
 #skins .panel{text-align:left}

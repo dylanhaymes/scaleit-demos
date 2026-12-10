@@ -53,7 +53,18 @@ export const COLLECTIONS = {
 };
 // Local keys wiped by account deletion (identity + progress, not settings:
 // music/sfx/haptics/motion + the tutorial flag are device preferences).
-export const ACCOUNT_DATA_KEYS = ['gb_profile', 'gb_xp', 'gb_games', 'gb_best', 'gb_history', 'gb_daily_best', 'gb_save', 'gb_events'];
+// Enumerated Dec 9, 2026 (Make It Real, privacy/deletion) by grepping every
+// gb_* key the game writes: this list is every identity/progress store —
+// profile, progress counters, lifetime stats, daily state, saved game,
+// analytics log, local friends list, missions, streak, and cosmetics.
+// Anything gb_* NOT in this list is a device preference (gb_music, gb_sfx,
+// gb_muted, gb_haptics, gb_motion, gb_reminder, gb_reminder_day,
+// gb_tut_done, gb_powerup_tip) or the transient gb_auth_redirect flag.
+export const ACCOUNT_DATA_KEYS = [
+  'gb_profile', 'gb_xp', 'gb_games', 'gb_best', 'gb_history', 'gb_daily_best', 'gb_save', 'gb_events',
+  'gb_friends', 'gb_missions', 'gb_streak', 'gb_cosmetics',
+  'gb_total_lines', 'gb_total_placed', 'gb_best_combo', 'gb_board_clears', 'gb_daily_done',
+];
 
 const FRIEND_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O/1/I/L
 const FRIEND_CODE_LEN = 6;
@@ -486,13 +497,76 @@ export const Accounts = {
     return { ok: true, name: clean };
   },
   nameRejectMessage,
+  // Re-stamp hideFromGlobal on EVERY score doc this player already has
+  // on the daily + weekly boards (Make It Real, Dec 9, 2026: the toggle
+  // used to stamp only FUTURE submits, so a player who hid after scoring
+  // stayed visible on the global boards until they beat their own
+  // score). Enumeration is a query by uid — the same query shape
+  // deleteAccount already uses — so it covers every day/week the player
+  // ever submitted to, with no client-side list of dates to keep in
+  // sync. A `where('uid','==',uid)` query with no orderBy rides
+  // Firestore's automatic single-field index on uid (firestore.indexes
+  // .json declares no field overrides/exemptions), so no composite
+  // index is needed. Owner updates to a player's own score docs are
+  // allowed by firestore.rules (the doc's uid must match the caller and
+  // the key field may not change; a hideFromGlobal-only update keeps
+  // both). Docs are updated ONE BY ONE, never in a batch: a batch is
+  // atomic, so one bad doc would block every other doc's re-stamp.
+  // Returns { updated, failed, total, skipped } — skipped is true for
+  // guests / no session (there are no cloud score docs to re-stamp).
+  // Never throws.
+  async _restampOwnScoreDocs(hide) {
+    const out = { updated: 0, failed: 0, total: 0, skipped: true };
+    const fb = await this.ensureFirebase();
+    if (!fb || !fb.user) return out;
+    out.skipped = false;
+    const uid = fb.user.uid;
+    for (const coll of [COLLECTIONS.scoresDaily, COLLECTIONS.scoresWeekly]) {
+      let docs = [];
+      try {
+        const snap = await fb.db.collection(coll).where('uid', '==', uid).get();
+        if (Array.isArray(snap.docs)) docs = snap.docs;
+        else snap.forEach((d) => docs.push(d));
+      } catch { out.failed++; continue; }
+      for (const d of docs) {
+        out.total++;
+        let data = {};
+        try { data = d.data() || {}; } catch {}
+        if (!!data.hideFromGlobal === hide) continue;
+        try { await d.ref.update({ hideFromGlobal: hide }); out.updated++; }
+        catch { out.failed++; }
+      }
+    }
+    return out;
+  },
+
+  // The toggle is SYMMETRIC (decided Dec 9, 2026, Make It Real fork):
+  // ON re-stamps every existing score doc to hidden, OFF re-stamps
+  // every existing doc back to visible. A future-only OFF would strand
+  // the player in the mirror image of the original bug — visible in
+  // name, still hidden on every board they had already posted to until
+  // they beat each score. The Friends-panel copy under the toggle
+  // states this scope exactly. When any doc fails to re-stamp the
+  // result is { ok: false, partial: true, restamp } — the local flag
+  // still flips (new submits stamp correctly), but the caller MUST NOT
+  // present the change as fully applied; the UI surfaces the partial
+  // state and the retry path (toggle off and on again).
   async setHideFromGlobal(v) {
     if (!this.profile) return { ok: false, reason: 'guest' };
-    this.profile.hideFromGlobal = !!v;
+    const hide = !!v;
+    this.profile.hideFromGlobal = hide;
     this.saveProfile();
-    if (this.signedIn) { try { await this._syncPlayerDoc(); } catch {} }
+    let restamp = { updated: 0, failed: 0, total: 0, skipped: true };
+    if (this.signedIn) {
+      try { await this._syncPlayerDoc(); } catch {}
+      try { restamp = await this._restampOwnScoreDocs(hide); }
+      catch { restamp = { ...restamp, failed: restamp.failed + 1, skipped: false }; }
+    }
     this._notify();
-    return { ok: true, hideFromGlobal: this.hideFromGlobal };
+    if (restamp.failed > 0) {
+      return { ok: false, reason: 'restamp-partial', partial: true, hideFromGlobal: hide, restamp };
+    }
+    return { ok: true, hideFromGlobal: hide, restamp };
   },
 
   // Called at game over (main.js finishGame). Merges local progress into

@@ -267,8 +267,18 @@ export const Leaderboards = {
         // friends board. Each doc is fetched by id and skipped on any
         // error, so a hidden friend simply doesn't appear; nobody else
         // is affected.
-        if (this.friends().length === 0) return { ok: true, entries: [], ownRank: null, sample: false, empty: 'no-friends' };
-        const uids = [fb.user.uid, ...this.friends().map((f) => f.uid)].slice(0, 10);
+        // The viewer's OWN doc is always fetched (it heads the uid list)
+        // and is exempt from the hidden skip: the rules let an owner read
+        // their own score doc even with hideFromGlobal == true — hidden
+        // means hidden from OTHERS, never from yourself (the Friends
+        // panel copy promises "You can always see your own scores").
+        // Other players' hidden docs fail their get and are skipped by
+        // the catch below, as before. The own fetch must run even with
+        // an empty friends list, so there is no 'no-friends' early
+        // return ahead of it; that marker is computed at the end, when
+        // there is genuinely nothing to show.
+        const friendList = this.friends();
+        const uids = [fb.user.uid, ...friendList.map((f) => f.uid)].slice(0, 10);
         const docs = await Promise.all(uids.map(async (u) => {
           try {
             const s = await fb.db.collection(coll).doc(`${key}_${u}`).get();
@@ -278,7 +288,7 @@ export const Leaderboards = {
         const entries = docs.filter(Boolean).map((v) => ({ uid: v.uid, displayName: v.displayName || 'Player', score: v.score || 0, lines: v.lines || 0, maxCombo: v.maxCombo || 0 }));
         entries.sort((a, b) => b.score - a.score);
         const ownIdx = entries.findIndex((e) => e.uid === fb.user.uid);
-        return { ok: true, entries: entries.slice(0, BOARD_LIMIT), ownRank: ownIdx >= 0 ? ownIdx + 1 : null, sample: false, empty: entries.length === 0 ? 'no-scores' : null };
+        return { ok: true, entries: entries.slice(0, BOARD_LIMIT), ownRank: ownIdx >= 0 ? ownIdx + 1 : null, sample: false, empty: entries.length === 0 ? (friendList.length === 0 ? 'no-friends' : 'no-scores') : null };
       }
       let q = fb.db.collection(coll).where(field, '==', key);
       q = q.where('hideFromGlobal', '==', false);

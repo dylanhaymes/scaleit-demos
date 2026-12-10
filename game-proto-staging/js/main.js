@@ -1,9 +1,10 @@
-import { N, dealTray, fits, fitsAnywhere, helperEligible, levelFor, TIMER, POWERUPS, timeForClear, LEVEL_EVERY, rollVariant } from './difficulty.js';
+import { N, dealTray, fits, fitsAnywhere, helperEligible, levelFor, TIMER, POWERUPS, timeForClear, LEVEL_EVERY, rollVariant, RULES_TEXT } from './difficulty.js';
 import { xpForGame, playerLevelFor, playerProgress, nextReward, rewardsForLevel } from './progress.js';
 import { Ads } from './ads.js';
 import { Analytics } from './analytics.js';
 import { Sfx, Music } from './audio.js';
 import { Haptics } from './haptics.js';
+import { Reminders } from './reminders.js';
 import { COMBO_GRACE, BOARD_CLEAR_BONUS, clearPoints, placementPoints, powerUpPoints } from './scoring.js';
 import { dailyRng, localDateKey, hashSeed, makeRng } from './rng.js';
 import { SHAPES, makePiece, setActivePalette } from './pieces.js';
@@ -55,8 +56,15 @@ const store = {
   get boardClears() { return +localStorage.getItem('gb_board_clears') || 0; },
   set boardClears(v) { localStorage.setItem('gb_board_clears', String(v)); },
 };
-// Reduced motion: system preference, or the Settings toggle (gb_motion=1).
-const reducedMotion = () => localStorage.getItem('gb_motion') === '1' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+// Reduced motion (Make It Real §1.4, Dec 9, 2026): the Settings toggle is a
+// FORCE switch, not a mirror of the OS. gb_motion='1' (toggle ON) forces
+// reduced motion in-app regardless of the OS. Toggle OFF follows the OS:
+// reducedMotion() is then exactly the OS prefers-reduced-motion value.
+// The checkbox therefore renders the force flag alone — never the combined
+// value, which made unchecking a no-op when the OS setting was on.
+const motionForced = () => localStorage.getItem('gb_motion') === '1';
+const osReducedMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const reducedMotion = () => motionForced() || osReducedMotion();
 const SAVE_KEY = 'gb_save', SAVE_V = 2;
 
 // ---------- State ----------
@@ -1219,6 +1227,7 @@ async function finishGame(reason) {
   // Rewards are stars and freezes ONLY — never points or charges.
   const mRes = recordMissionGame({ lines: S.lines, placed: S.placed, score: S.score, maxCombo: S.maxCombo, powerups: S.puUsed, boardClears: S.boardClearsGame, mode: S.mode });
   const sRes = recordStreakPlay();
+  syncReminderSchedule(); // played today -> the closed-app reminder moves to tomorrow 10 AM
   if (mRes.completed.length || mRes.starsEarned) Analytics.log('missions_progress', { completed: mRes.completed, stars_earned: mRes.starsEarned, stars_today: mRes.starsToday, streak: sRes.current });
   renderOvScore(S.score); $('ov-best').textContent = modeBest(); $('ov-lines').textContent = S.lines; $('ov-combo').textContent = S.maxCombo;
   $('ov-new').classList.toggle('hidden', !isBest || challenge);
@@ -1428,13 +1437,48 @@ function initIcons() {
 }
 refreshTitle(); renderBest(store.best);
 maybeDailyReminder();
+// NOTE: the app build's closed-app reminder re-arm (syncReminderSchedule)
+// is called in the startup block at the bottom of this file — it depends on
+// consts declared in the reminder section below, so calling it here would
+// hit their TDZ and silently schedule nothing (caught Dec 9, 2026).
 let sessionLogged = false;
 function leaveTitle() { Sfx.unlock(); show('title', false); if (!sessionLogged) { sessionLogged = true; Analytics.log('session_start', { ua_mobile: /Mobi/.test(navigator.userAgent) }); } }
 $('btn-play').onclick = () => { leaveTitle(); const sv = resumableSave(); if (sv) restoreGame(sv); else startGame('classic'); };
 $('btn-new').onclick = () => { const sv = readSave(); if (sv) Analytics.log('game_abandon', { score: sv.score, mode: sv.mode }); clearSave(); leaveTitle(); startGame('classic'); };
 $('btn-daily').onclick = () => { const sv = readSave(); if (sv) Analytics.log('game_abandon', { score: sv.score, mode: sv.mode }); clearSave(); leaveTitle(); startGame('daily', localDateKey()); };
 // Settings
-const syncSettings = () => { $('set-music').checked = Music.on; $('set-sfx').checked = !Sfx.muted; $('set-haptics').checked = Haptics.enabled; $('set-motion').checked = reducedMotion(); $('set-reminder').checked = reminderOn(); syncSoundBtn(); };
+const syncSettings = () => {
+  $('set-music').checked = Music.on; $('set-sfx').checked = !Sfx.muted;
+  // Vibration (§1.3): capability-gate. No vibration path on this device
+  // (e.g. iOS Safari web: no navigator.vibrate, no plugin) -> the toggle is
+  // disabled, shows the effective (off) state, and says why — never a live
+  // switch connected to nothing.
+  const hap = $('set-haptics'), hapNote = $('set-haptics-note'), hapRow = hap.closest('.toggle');
+  const hapOk = Haptics.supported;
+  hap.disabled = !hapOk;
+  hap.checked = hapOk && Haptics.enabled;
+  if (hapRow) hapRow.classList.toggle('unavailable', !hapOk);
+  if (hapNote) hapNote.textContent = hapOk
+    ? 'Buzzes when you place pieces and clear lines.'
+    : 'Not available on this device — this browser has no vibration support.';
+  // Reduce motion (§1.4): checkbox = the force flag only. OFF follows the OS.
+  $('set-motion').checked = motionForced();
+  const motNote = $('set-motion-note');
+  if (motNote) motNote.textContent = 'On: always reduce motion in Clearbloom. Off: follow your device\'s reduce-motion setting.'
+    + (osReducedMotion() ? ' Your device setting is on right now, so motion is reduced either way.' : '');
+  $('set-reminder').checked = reminderOn();
+  // Reminder copy is platform-true (§1.5): the app build schedules with
+  // the OS and reaches a closed app; web is in-game only for now.
+  const remTitle = $('set-reminder-title'), remNote = $('set-reminder-note');
+  if (Reminders.supported) {
+    if (remTitle) remTitle.textContent = 'Daily reminder';
+    if (remNote) remNote.textContent = 'Reminds you at 10 AM on a day you haven\'t played yet — even when Clearbloom is closed.';
+  } else {
+    if (remTitle) remTitle.textContent = 'In-game daily reminder';
+    if (remNote) remNote.textContent = 'You\'ll only see it when you open Clearbloom that day (9 AM–9 PM). It can\'t reach a closed app.';
+  }
+  syncSoundBtn();
+};
 // Master sound switch on the title screen: shows the real mute state (a
 // player who once turned sound off stays off — this makes it visible and
 // one-tap fixable instead of silent with no clue). Toggles music + SFX
@@ -1445,10 +1489,23 @@ $('btn-sound').onclick = () => { const on = !soundOn(); Music.set(on); Sfx.setOn
 $('btn-title-settings').onclick = () => { syncSettings(); show('settings', true); };
 $('set-music').onchange = (e) => Music.set(e.target.checked);
 $('set-sfx').onchange = (e) => Sfx.setOn(e.target.checked);
-$('set-haptics').onchange = (e) => { Haptics.set(e.target.checked); if (e.target.checked) Haptics.light(); };
-$('set-motion').onchange = (e) => { localStorage.setItem('gb_motion', e.target.checked ? '1' : '0'); applyMotionClass(); };
+$('set-haptics').onchange = (e) => { if (!Haptics.supported) { e.target.checked = false; return; } Haptics.set(e.target.checked); if (e.target.checked) Haptics.light(); };
+$('set-motion').onchange = (e) => { localStorage.setItem('gb_motion', e.target.checked ? '1' : '0'); applyMotionClass(); syncSettings(); };
 function applyMotionClass() { document.body.classList.toggle('reduced-motion', reducedMotion()); }
+// Follow the OS live: if the device setting flips while the game is open and
+// the toggle is OFF (follow-OS), the root class must track it.
+try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => { applyMotionClass(); }); } catch {}
 $('btn-set-close').onclick = () => show('settings', false);
+// "How the game works" (Settings): renders RULES_TEXT verbatim from
+// difficulty.js — the text lives in exactly one place, so the screen
+// can never drift from the rules the code enforces.
+$('btn-rules').onclick = () => {
+  const list = $('rules-list');
+  if (list) list.innerHTML = RULES_TEXT.map((t) => `<p class="small">${escapeHtml(t)}</p>`).join('');
+  show('settings', false);
+  show('rules', true);
+};
+$('btn-rules-close').onclick = () => show('rules', false);
 $('btn-pu-first').onclick = () => show('pu-first', false);
 $('btn-tut-again').onclick = () => { show('settings', false); localStorage.removeItem('gb_tut_done'); if (S.running) Tutorial.start(); else { leaveTitle(); startGame('classic'); } };
 
@@ -1506,13 +1563,34 @@ $('btn-stats').onclick = () => { show('missions', false); openStats(); };
 $('btn-stats-close').onclick = () => show('stats', false);
 
 // ---- Daily reminder (Update 4, Settings toggle, default OFF) ----
-// Honest scope: best-effort and in-app only. There is no push server and
-// no native plugin, so a reminder can only appear while the game is open
-// or being opened — it can never reach a player whose app stays closed
-// all day. Quiet hours: nothing is ever shown from 9 PM to 9 AM local.
+// Two mechanisms, one toggle, copy that matches the platform (Make It
+// Real §1.5; closed-app build-out Dec 9, 2026 at Dylan's direction):
+//  - App build: @capacitor/local-notifications holds a scheduled
+//    notification with the OS, so it fires at 10 AM even when Clearbloom
+//    is fully closed. syncReminderSchedule() re-arms it on every open and
+//    after every finished game (next 10 AM on an unplayed day).
+//  - Web: no plugin and no push server yet, so the reminder stays
+//    in-game only and the label says so. Quiet hours: the in-app web
+//    reminder is never shown from 9 PM to 9 AM local.
+const REMINDER_BODY = 'Your daily missions are waiting — come keep your streak blooming!';
 function reminderOn() { return localStorage.getItem('gb_reminder') === '1'; }
-$('set-reminder').onchange = (e) => {
-  if (!e.target.checked) { localStorage.setItem('gb_reminder', '0'); return; }
+async function syncReminderSchedule() {
+  if (!Reminders.supported) return null;
+  if (!reminderOn()) { await Reminders.cancel(); return null; }
+  return Reminders.arm({ title: APP_NAME, body: REMINDER_BODY, playedToday: streakView().last === localDateKey() });
+}
+$('set-reminder').onchange = async (e) => {
+  if (!e.target.checked) { localStorage.setItem('gb_reminder', '0'); await Reminders.cancel(); return; }
+  // App build: OS-scheduled closed-app reminder via the plugin.
+  if (Reminders.supported) {
+    localStorage.setItem('gb_reminder', '1');
+    let p = await Reminders.permission();
+    if (p !== 'granted') p = await Reminders.requestPermission();
+    if (p !== 'granted') { localStorage.setItem('gb_reminder', '0'); e.target.checked = false; toast('Reminders are blocked on this device — the toggle is off.'); return; }
+    await syncReminderSchedule();
+    return;
+  }
+  // Web: in-app reminder only (label says so).
   localStorage.setItem('gb_reminder', '1');
   if (!('Notification' in window)) { localStorage.setItem('gb_reminder', '0'); e.target.checked = false; toast('This device cannot show reminders — sorry!'); return; }
   if (Notification.permission === 'default') {
@@ -1526,6 +1604,7 @@ $('set-reminder').onchange = (e) => {
 };
 function maybeDailyReminder() {
   try {
+    if (Reminders.supported) return; // app build: the OS schedule is the reminder
     if (!reminderOn() || !('Notification' in window) || Notification.permission !== 'granted') return;
     const hour = new Date().getHours();
     if (hour < 9 || hour >= 21) return; // quiet hours: 9 PM – 9 AM local
@@ -1585,6 +1664,16 @@ function refreshAccountUI() {
   // 2026): same rule as the Google button — enabled for a guest whenever
   // sign-in is configured, disabled while signed in.
   setBtn('btn-sign-facebook', cfg && !st.signedIn, cfg ? '' : "Sign-in isn't set up yet — keep playing as a guest");
+  // Parity with the Google button above: the Facebook button's face also
+  // reflects sign-in state (per provider) instead of sitting disabled
+  // still reading "Sign in with Facebook" while signed in.
+  const fBtn = $('btn-sign-facebook');
+  if (fBtn) fBtn.textContent = st.signedIn
+    ? (st.provider === 'facebook' ? 'Signed in with Facebook ✓'
+      : st.provider === 'google' ? 'Signed in with Google ✓'
+      : st.provider === 'email' ? 'Signed in with email ✓'
+      : 'Signed in ✓')
+    : 'Sign in with Facebook';
   // Email form: a signed-in player doesn't need it (the Sign out button
   // takes its place); its buttons follow the same configured rule.
   const emailBlock = $('acct-email');
@@ -1675,7 +1764,23 @@ $('btn-copy-code').onclick = async () => {
     acctMsg('Your friend code: ' + code, false);
   }
 };
-$('set-hide-global').onchange = (e) => { Accounts.setHideFromGlobal(e.target.checked).catch(() => {}); };
+$('set-hide-global').onchange = async (e) => {
+  const hide = e.target.checked;
+  const res = await Accounts.setHideFromGlobal(hide).catch(() => ({ ok: false, partial: true, restamp: { failed: 1, total: 1 } }));
+  refreshAccountUI();
+  // A partial re-stamp must never read as a completed hide/un-hide: say
+  // which way it went wrong, on the panel's sticky message line, and
+  // name the retry (the toggle is idempotent — off/on re-runs it).
+  if (res && res.partial) {
+    const r = res.restamp || {};
+    const counts = r.total ? ` (${r.failed} of ${r.total} past scores)` : '';
+    acctMsg(hide
+      ? `Some past scores couldn't be hidden${counts} — new scores will be hidden, but those may still show on the global boards. Turn this off and on again to retry.`
+      : `Some past scores couldn't be made visible again${counts} — new scores will show, but those may stay hidden. Turn this on and off again to retry.`, true);
+  } else if (res && res.ok && Accounts.signedIn) {
+    toast(hide ? 'Hidden from global leaderboards' : 'Visible on global leaderboards again');
+  }
+};
 $('btn-sign-google').onclick = async () => {
   const res = await Accounts.signInGoogle();
   if (res.ok) {
@@ -2156,7 +2261,7 @@ async function checkChallengeLink() {
 function renderStore() {
   const el = $('store-products');
   if (!el) return;
-  el.innerHTML = Store.products().map((p) => `<div class="store-product"><div class="store-info"><div class="store-name">${escapeHtml(p.name)}<span class="store-test">TEST</span></div><div class="store-blurb">${escapeHtml(p.blurb)}</div></div><span class="store-price">${escapeHtml(p.price)}</span><button class="btn ghost sm" data-buy="${escapeHtml(p.id)}">Buy</button></div>`).join('');
+  el.innerHTML = Store.products().map((p) => `<div class="store-product"><div class="store-info"><div class="store-name">${escapeHtml(p.name)}<span class="store-test">TEST</span></div><div class="store-blurb">${escapeHtml(p.blurb)}</div></div><span class="store-price">${escapeHtml(p.price)}</span><button class="btn ghost sm" disabled aria-disabled="true">Coming soon</button></div>`).join('');
 }
 function openStore() {
   renderStore();
@@ -2164,18 +2269,8 @@ function openStore() {
 }
 $('btn-store').onclick = () => openStore();
 $('btn-store-close').onclick = () => show('store', false);
-$('store-products').onclick = (e) => {
-  const btn = e.target.closest ? e.target.closest('[data-buy]') : null;
-  if (!btn) return;
-  const res = Store.buy(btn.dataset.buy);
-  if (res.reason === 'test-only') toast('Test product — purchases are not live yet');
-  else toast("Couldn't find that product");
-};
-$('btn-restore').onclick = () => {
-  const res = Store.restore();
-  if (res.reason === 'test-only') toast('Nothing to restore — purchases are not live yet');
-  else toast("Couldn't check purchases right now");
-};
+// No store click handler: the Coming soon buttons are disabled, so no
+// tap can start a purchase-shaped flow or a failed-transaction toast.
 
 // ---- Skins (cosmetics): the 10 packs from js/cosmetics.js ----
 // Same 37 shapes, same game — only the blocks' material + palette
@@ -2213,7 +2308,7 @@ function skinCardHTML(pack, ctx, equipped) {
       ? `<button class="btn ghost sm" data-use="${escapeHtml(pack.slug)}">Use</button>`
       : `<div class="skin-lock">🔒 ${escapeHtml(lockText(pack))}</div>`;
   const buy = !unlocked && (pack.unlock.kind === 'iap' || pack.unlock.kind === 'supporter')
-    ? `<button class="btn ghost sm" data-buy-pack="${escapeHtml(pack.unlock.product)}">${escapeHtml(pack.unlock.price)}</button>` : '';
+    ? `<button class="btn ghost sm" disabled aria-disabled="true">Coming soon</button>` : '';
   return `<div class="skin-card${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}"><span class="skin-preview"><img src="${preview}" alt="${escapeHtml(pack.name)} preview"></span><div class="skin-info"><div class="skin-name">${escapeHtml(pack.name)}<span class="skin-badge">${escapeHtml(pack.badge)}</span></div><div class="skin-note">${escapeHtml(pack.note)}</div>${state}${buy}</div><button class="skin-fav${isFav ? ' on' : ''}" data-fav="${escapeHtml(pack.slug)}" ${unlocked ? '' : 'disabled title="Unlock this skin first — favorites are for skins you own"'} aria-label="${isFav ? 'Remove from favorites' : 'Add to favorites'}">${isFav ? '★' : '☆'}</button></div>`;
 }
 function renderSkins() {
@@ -2248,29 +2343,56 @@ function skinsClick(e) {
     else { toast(res.favorited ? 'Added to favorites' : 'Removed from favorites'); renderSkins(); }
     return;
   }
-  const buy = e.target.closest ? e.target.closest('[data-buy-pack]') : null;
-  if (buy) {
-    const res = Store.buy(buy.dataset.buyPack);
-    if (res.reason === 'test-only') toast('Test product — purchases are not live yet');
-    else toast("Couldn't find that product");
-  }
+  // Paid packs show a disabled Coming soon button — no buy handler here.
 }
 $('skins-list').onclick = skinsClick;
 $('skins-fav').onclick = skinsClick;
-// Invite link opened? Add the friend (the link is the invitation) and
-// clean the params so a reload does not re-add.
+// Invite link opened? Show the preview FIRST — who the link is from —
+// and add nobody until the player taps Add friend (the same
+// preview-before-anything promise the friend-code flow makes, §3.26).
+// Guests get the sign-in prompt instead: a guest's local friend entry
+// could never surface on any board, so an inert add would be a lie.
+// The params are cleaned up front so a reload never re-triggers this.
+let pendingInvite = null; // parsed invite while its preview is showing
 function checkInviteLink() {
   const invite = Leaderboards.parseInviteLink(location.href);
   if (!invite) return;
-  const res = Leaderboards.addFriend(invite);
-  if (res.ok) toast(`Added ${res.name} as a friend`);
   try {
     const url = new URL(location.href);
     url.searchParams.delete('friend'); url.searchParams.delete('code'); url.searchParams.delete('name');
     const qs = url.searchParams.toString();
     history.replaceState(null, '', url.pathname + (qs ? '?' + qs : '') + url.hash);
   } catch {}
+  if (invite.uid === Accounts.uid) { toast("That's your own invite link"); return; }
+  if (Leaderboards.friends().some((f) => f.uid === invite.uid)) { toast(`Already friends with ${invite.displayName}`); return; }
+  pendingInvite = invite;
+  const nameEl = $('invite-name'), codeEl = $('invite-code'), avatarEl = $('invite-avatar'), msgEl = $('invite-msg');
+  if (nameEl) nameEl.textContent = invite.displayName;
+  if (codeEl) codeEl.textContent = invite.code;
+  if (avatarEl) avatarEl.textContent = initialOf(invite.displayName);
+  const signedIn = !!Accounts.signedIn;
+  if (msgEl) msgEl.textContent = signedIn
+    ? `${invite.displayName} shared their invite link with you. Add them as a friend?`
+    : `Sign in to add ${invite.displayName} as a friend — friends are saved to your account.`;
+  const acceptBtn = $('btn-invite-accept'), signinBtn = $('btn-invite-signin');
+  if (acceptBtn) acceptBtn.classList.toggle('hidden', !signedIn);
+  if (signinBtn) signinBtn.classList.toggle('hidden', signedIn);
+  show('invite', true);
 }
+$('btn-invite-accept').onclick = () => {
+  const invite = pendingInvite;
+  pendingInvite = null;
+  show('invite', false);
+  if (!invite || !Accounts.signedIn) return;
+  const res = Leaderboards.addFriend(invite);
+  if (res.ok) {
+    toast(`Added ${res.name} as a friend`);
+    renderFriendList();
+    renderFriendList($('acct-friend-list'));
+  } else toast("That invite link didn't work — ask them to share a fresh one.");
+};
+$('btn-invite-decline').onclick = () => { pendingInvite = null; show('invite', false); };
+$('btn-invite-signin').onclick = () => { show('invite', false); openAccount(); };
 $('btn-menu').onclick = () => { if (Tutorial.active) return; show('menu', true); Analytics.log('menu_open', {}); };
 // Settings lives inside the pause menu now (the top-right gear is gone;
 // the hamburger is the single top-right control).
@@ -2582,6 +2704,7 @@ Sprites.initHeroType().then(() => {
 initIcons();
 syncSoundBtn(); // after initIcons: it would overwrite the mute icon with the default 'sound' art
 applyMotionClass();
+syncReminderSchedule(); // app build: re-arm the closed-app reminder on every open
 // Accounts (Update 3): guest profile is created locally; guests never
 // load the SDK — it loads only on sign-in or for a returning session.
 Accounts.init().then(() => {
@@ -2603,11 +2726,14 @@ else if ('serviceWorker' in navigator && location.protocol === 'https:') navigat
 // ---------- Test hooks (read-only layout + state; mutation only with ?test=1) ----------
 window.__gb = {
   layout: () => ({ ...L }),
-  state: () => ({ board: S.board.map((r) => r.map(Boolean)), tray: S.tray.map((p) => p && { id: p.shape.id, cells: p.shape.cells, w: p.shape.w, h: p.shape.h, helper: p.helper }), score: S.score, combo: S.combo, lines: S.lines, running: S.running, placed: S.placed, gamesFinished: S.gamesFinished, mode: S.mode, dateKey: S.dateKey, helperAvailable: S.helperAvailable, tutorialStep: Tutorial.step, timeLeft: Math.round(S.timeLeft * 10) / 10, timerStarted: S.timerStarted, charges: { ...S.charges }, variant: S.variant, autoSaving: S.autoSaving, armed: S.armed, sweepMode: S.sweepMode, musicOn: Music.on, musicBpm: Music.bpm, musicLoopSeconds: Music.loopSeconds, musicLoopEvents: Music.loopEvents, musicUrgency: Music.urgency, audioState: Music.ctxState, audioTime: Music.ctxTime, musicScheduled: Music.scheduled, musicScheduler: Music.schedulerOn, musicGain: Music.busGain, musicBaseGain: Music.baseGain, sfxMuted: Sfx.muted, spritesReady: Sprites.ready, timerPaused: timerPaused(), level: S.level, xp: store.xp, playerLevel: playerLevelFor(store.xp), pack: selectedPack(), packMaterial: Sprites.packMaterial, reducedMotion: reducedMotion(), countdownVisible: $('countdown').classList.contains('on'), countdownText: $('countdown').dataset.secs || '', heroTypeReady: Sprites.heroReady,
+  state: () => ({ board: S.board.map((r) => r.map(Boolean)), tray: S.tray.map((p) => p && { id: p.shape.id, cells: p.shape.cells, w: p.shape.w, h: p.shape.h, helper: p.helper }), score: S.score, combo: S.combo, lines: S.lines, running: S.running, placed: S.placed, gamesFinished: S.gamesFinished, mode: S.mode, dateKey: S.dateKey, helperAvailable: S.helperAvailable, tutorialStep: Tutorial.step, timeLeft: Math.round(S.timeLeft * 10) / 10, timerStarted: S.timerStarted, charges: { ...S.charges }, variant: S.variant, autoSaving: S.autoSaving, armed: S.armed, sweepMode: S.sweepMode, musicOn: Music.on, musicBpm: Music.bpm, musicLoopSeconds: Music.loopSeconds, musicLoopEvents: Music.loopEvents, musicUrgency: Music.urgency, audioState: Music.ctxState, audioTime: Music.ctxTime, musicScheduled: Music.scheduled, musicScheduler: Music.schedulerOn, musicGain: Music.busGain, musicBaseGain: Music.baseGain, sfxMuted: Sfx.muted, spritesReady: Sprites.ready, timerPaused: timerPaused(), level: S.level, xp: store.xp, playerLevel: playerLevelFor(store.xp), pack: selectedPack(), packMaterial: Sprites.packMaterial, reducedMotion: reducedMotion(), motionForced: motionForced(), osReducedMotion: osReducedMotion(), hapticsSupported: Haptics.supported, hapticsEnabled: Haptics.enabled, hapticsEffective: Haptics.effective, reminderOn: reminderOn(), countdownVisible: $('countdown').classList.contains('on'), countdownText: $('countdown').dataset.secs || '', heroTypeReady: Sprites.heroReady,
     layout: { size: L.size, cell: Math.round(L.cell * 10) / 10, bx: Math.round(L.bx * 10) / 10, by: Math.round(L.by * 10) / 10, trayX: Math.round(L.trayX * 10) / 10, trayY: Math.round(L.trayY * 10) / 10, trayH: Math.round(L.trayH * 10) / 10, slotW: Math.round(L.slotW * 10) / 10, trayCellMax: Math.round(L.trayCell * 10) / 10, stageW: L.w, stageH: L.h },
     dragScale: drag ? Math.round(drag.scale * 100) / 100 : null, dragStartScale: drag ? Math.round(drag.startScale * 100) / 100 : null }),
   // Accounts (Update 3, batch 1): read-only state for tests.
   accounts: () => Accounts.debugState(),
+  reminders: () => ({ supported: Reminders.supported, on: reminderOn() }),
+  reminderPending: () => Reminders.pending(),
+  reminderSync: () => syncReminderSchedule(),
 };
 if (new URLSearchParams(location.search).has('test')) {
   // Accounts (Update 3): mutation hooks, test-only like the rest here.
@@ -2641,6 +2767,8 @@ if (new URLSearchParams(location.search).has('test')) {
   window.__gb.findByCode = (c) => Leaderboards.findByCode(c);
   window.__gb.friendsList = () => Leaderboards.friends();
   window.__gb.inviteLink = () => Leaderboards.inviteLink();
+  window.__gb.checkInviteLink = () => checkInviteLink();
+  window.__gb.rulesText = () => [...RULES_TEXT];
   // Friend requests (replication build, Nov 15): send / accept / decline /
   // cancel / list, plus the head-to-head record for a friend row.
   window.__gb.sendFriendRequest = (o) => FriendRequests.sendRequest(o);

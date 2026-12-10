@@ -6,12 +6,13 @@
 //   { fromUid, fromName, toUid, toName, code, status: 'pending' |
 //     'accepted' | 'declined', createdAt, expiresAt }
 // Requests expire 7 days after they are sent (Pokémon GO's window).
-// The rules (firestore.rules, NOT deployed yet — needs Dylan's word in
-// the Firebase console) let only the two players read a request, only
-// the sender create one, only the receiver accept/decline it, and only
-// the sender delete it (cancel). Until the rules deploy, Firestore is
-// deny-by-default and every call here fails gracefully with
-// { ok: false } — the game never depends on it.
+// The rules (firestore.rules) let only the two players read a request,
+// only the sender create one, only the receiver accept/decline it, and
+// the sender or receiver delete it (cancel / clear — receiver delete
+// added Dec 9, 2026 so account deletion can wipe both directions).
+// Where the rules haven't deployed, Firestore is deny-by-default and
+// every call here fails gracefully with { ok: false } — the game never
+// depends on it.
 //
 // The local friends list (gb_friends, leaderboards.js) is still the
 // source of truth for "who are my friends": a request only ADDS to it

@@ -1920,9 +1920,15 @@ await test('review fixes: no builder copy in the player UI', async () => {
   await page.close();
 });
 
-await test('review fixes: difficulty explainer is gone from the player UI', async () => {
+// Nov 11 scrapped the difficulty-variant explainer widget (the #btn-how /
+// #btn-set-rules entry points and its copy). Dec 10 (Dylan delegated, Muse
+// ruled): the RULES_TEXT panel in Settings ("How the game works", #btn-rules)
+// STAYS — it is the canonical rules surface, not the variant explainer — so
+// this test asserts the explainer entry points are gone AND the rules panel
+// is present and reachable.
+await test('review fixes: difficulty explainer buttons are gone; the canonical rules panel stays', async () => {
   const { page } = await newPage();
-  // No entry point anywhere: home panel, settings, or in-game.
+  // No explainer entry point anywhere: home panel or settings.
   eq(await page.locator('#btn-how').count(), 0, 'no How-difficulty button on the home panel');
   await page.click('#btn-title-settings');
   eq(await page.locator('#btn-set-rules').count(), 0, 'no How-difficulty button in Settings');
@@ -1930,13 +1936,15 @@ await test('review fixes: difficulty explainer is gone from the player UI', asyn
   await startClassic(page);
   await page.click('#btn-menu');
   await waitFor(async () => page.locator('#menu.show').isVisible(), 3000, 'pause menu open');
-  eq(await page.locator('#rules').count(), 0, 'no rules panel in the UI');
   eq(await page.locator('#menu h2').textContent(), 'Paused', 'menu is the pause menu now');
   ok(await page.locator('#btn-menu-settings').isVisible(), 'Settings lives inside the pause menu');
   const menuText = await page.evaluate(() => document.getElementById('menu').innerText);
   for (const s of ['How difficulty works', 'Ads never', 'tied to ads', 'based on ads']) {
     ok(!menuText.includes(s), 'no "' + s + '" in the menu');
   }
+  // The canonical rules panel stays: reachable from the pause menu's Settings.
+  await page.click('#btn-menu-settings');
+  eq(await page.locator('#btn-rules').count(), 1, 'How the game works button is present in Settings');
   await page.close();
 });
 
@@ -3291,6 +3299,92 @@ await test('boards: friends add/remove + invite link rules', async () => {
   await ctx.close();
 });
 
+await test('invite link: signed-in player sees a preview — no friend until Add friend is tapped', async () => {
+  const { ctx, page } = await newPage();
+  await page.evaluate(() => window.__gb.setAccountPreview('google'));
+  await page.goto(`http://localhost:${PORT}/?test=1&friend=inviter-uid-1&code=XYZ789&name=Inviter%20Pal`);
+  await page.waitForSelector('#btn-play');
+  await waitFor(async () => page.locator('#invite.show').isVisible(), 8000, 'invite preview shows');
+  eq(await page.locator('#invite-name').textContent(), 'Inviter Pal', 'preview names the inviter');
+  let friends = await page.evaluate(() => JSON.parse(localStorage.getItem('gb_friends') || '[]'));
+  ok(!friends.some((f) => f.uid === 'inviter-uid-1'), 'preview alone does not add the friend');
+  await page.click('#btn-invite-accept');
+  await waitFor(async () => (await page.locator('#toast').textContent()).includes('Added Inviter Pal as a friend'), 5000, 'added toast');
+  friends = await page.evaluate(() => JSON.parse(localStorage.getItem('gb_friends') || '[]'));
+  ok(friends.some((f) => f.uid === 'inviter-uid-1'), 'friend exists in localStorage after accept');
+  await page.click('#btn-boards');
+  ok((await page.locator('#friend-list').textContent()).includes('Inviter Pal'), 'friend row shows in the boards friend list');
+  await ctx.close();
+});
+
+await test('invite link: declining the preview adds nobody and sends no request', async () => {
+  const { ctx, page } = await newPage();
+  await page.evaluate(() => window.__gb.setAccountPreview('google'));
+  await page.goto(`http://localhost:${PORT}/?test=1&friend=inviter-uid-2&code=XYZ789&name=Declined%20Pal`);
+  await page.waitForSelector('#btn-play');
+  await waitFor(async () => page.locator('#invite.show').isVisible(), 8000, 'invite preview shows');
+  await page.click('#btn-invite-decline');
+  await sleep(200);
+  ok(!(await page.locator('#invite.show').isVisible()), 'preview closes on decline');
+  const friends = await page.evaluate(() => JSON.parse(localStorage.getItem('gb_friends') || '[]'));
+  ok(!friends.some((f) => f.uid === 'inviter-uid-2'), 'decline adds no friend');
+  await ctx.close();
+});
+
+await test('invite link: a guest gets the sign-in prompt, not an inert add', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => { localStorage.setItem('gb_tut_done', '1'); });
+  await page.goto(`http://localhost:${PORT}/?test=1&friend=inviter-uid-3&code=XYZ789&name=Guest%20Pal`);
+  await page.waitForSelector('#btn-play');
+  await waitFor(async () => page.locator('#invite.show').isVisible(), 8000, 'guest invite prompt shows');
+  ok((await page.locator('#invite-msg').textContent()).includes('Sign in to add'), 'guest prompt says sign in');
+  ok(await page.locator('#btn-invite-signin').isVisible(), 'sign-in button offered to guest');
+  ok(!(await page.locator('#btn-invite-accept').isVisible()), 'no Add friend button for a guest');
+  const friends = await page.evaluate(() => JSON.parse(localStorage.getItem('gb_friends') || '[]'));
+  ok(!friends.some((f) => f.uid === 'inviter-uid-3'), 'guest opening adds nobody');
+  await page.click('#btn-invite-signin');
+  ok(await page.locator('#account.show').isVisible(), 'sign-in prompt opens the Friends/sign-in panel');
+  await ctx.close();
+});
+
+await test('accounts: Facebook button face reflects sign-in state like the Google button', async () => {
+  const { ctx, page } = await newPage();
+  await page.evaluate(() => window.__gb.setAccountPreview('facebook'));
+  await page.click('#btn-account');
+  eq(await page.locator('#btn-sign-facebook').textContent(), 'Signed in with Facebook ✓', 'Facebook button says signed in with Facebook');
+  ok(await page.locator('#btn-sign-facebook').isDisabled(), 'Facebook button disabled while signed in');
+  eq(await page.locator('#btn-sign-google').textContent(), 'Signed in with Facebook ✓', 'Google button carries the same state (parity)');
+  await page.click('#btn-sign-out');
+  await waitFor(async () => (await page.evaluate(() => window.__gb.accounts())).status === 'guest', 5000, 'back to guest');
+  eq(await page.locator('#btn-sign-facebook').textContent(), 'Sign in with Facebook', 'Facebook button invites sign-in again as guest');
+  await ctx.close();
+});
+
+await test('ads: the web ad overlay discloses it is a test ad', async () => {
+  const { ctx, page } = await newPage();
+  ok((await page.locator('#ad .ad-note').textContent()).includes('Test ad'), 'overlay carries the test-ad disclosure');
+  ok((await page.locator('#ad .ad-note').textContent()).includes('placeholder ads'), 'disclosure says the web ads are placeholders');
+  await ctx.close();
+});
+
+await test('rules: Settings → How the game works shows RULES_TEXT with the corrected level line', async () => {
+  const { ctx, page } = await newPage();
+  await page.click('#btn-play');
+  await page.click('#btn-menu');
+  await page.click('#btn-menu-settings');
+  await page.click('#btn-rules');
+  ok(await page.locator('#rules.show').isVisible(), 'rules overlay opens from Settings');
+  const text = await page.locator('#rules-list').textContent();
+  ok(text.includes('Fair deal'), 'rules text is rendered');
+  ok(text.includes('Midnight Galaxy'), 'level line names the real skin packs');
+  ok(!text.includes('board frames and backgrounds'), 'stale board-frames line is gone');
+  const fromModule = await page.evaluate(() => window.__gb.rulesText().join('\n'));
+  ok(text.includes('Fair deal: if none of a new tray'), 'rendered text matches the module RULES_TEXT');
+  ok(fromModule.includes('Midnight Galaxy'), 'module text carries the fix');
+  await ctx.close();
+});
+
 await test('boards: add friend by code — input, validation, own code, normalization', async () => {
   const { ctx, page } = await newPage();
   await page.click('#btn-boards');
@@ -3557,19 +3651,23 @@ await test('store: restore refuses test-only', async () => {
   await ctx.close();
 });
 
-await test('store: overlay opens, 3 cards each labelled TEST, buy + restore toast honestly', async () => {
+await test('store: overlay opens, 3 cards each labelled TEST, Coming soon disabled, no restore button', async () => {
   const { ctx, page } = await newPage();
   await page.click('#btn-store');
   ok(await page.locator('#store.show').isVisible(), 'store panel opens');
   eq(await page.locator('.store-product').count(), 3, '3 product cards');
   eq(await page.locator('.store-test').count(), 3, 'every card labelled TEST');
   ok((await page.locator('#store').textContent()).includes('not live yet'), 'panel says purchases are not live yet');
-  await page.click('[data-buy="remove_ads"]');
-  await sleep(200);
-  eq(await page.locator('#toast').textContent(), 'Test product — purchases are not live yet', 'buy toasts honestly');
-  await page.click('#btn-restore');
-  await sleep(200);
-  eq(await page.locator('#toast').textContent(), 'Nothing to restore — purchases are not live yet', 'restore toasts honestly');
+  eq(await page.locator('[data-buy]').count(), 0, 'no buy buttons anywhere in the store');
+  eq(await page.locator('#btn-restore').count(), 0, 'no Restore Purchases button');
+  const soon = page.locator('.store-product button');
+  eq(await soon.count(), 3, 'one Coming soon button per card');
+  for (let i = 0; i < 3; i++) {
+    eq(await soon.nth(i).textContent(), 'Coming soon', 'button says Coming soon');
+    ok(await soon.nth(i).isDisabled(), 'Coming soon button is disabled');
+  }
+  ok(!(await page.locator('#store').textContent()).includes('No more interstitial ads. Forever.'), 'no Forever benefit promise');
+  ok((await page.locator('#store').textContent()).includes('When the store opens:'), 'blurbs framed as future');
   await page.click('#btn-store-close');
   ok(await page.locator('#store.show').isHidden(), 'store panel closes');
   await ctx.close();
@@ -3863,11 +3961,11 @@ await test('cosmetics: apply refuses locked packs, paid packs stay locked + buy 
   eq(st.pack, 'gold-star', 'state reports the equipped pack');
   eq(st.packMaterial, 'sticker', 'state reports the sticker material');
   eq((await page.evaluate(() => window.__gb.cosmeticsState())).selected, 'gold-star', 'selection persisted');
-  // A paid pack's Buy button still answers test-only, never a charge.
+  // A paid pack shows a disabled Coming soon button, never a price button.
   await page.click('#btn-skins');
-  await page.click('[data-buy-pack="cosmetic_pack"]');
-  await sleep(200);
-  eq(await page.locator('#toast').textContent(), 'Test product — purchases are not live yet', 'paid pack buy toasts honestly');
+  eq(await page.locator('[data-buy-pack]').count(), 0, 'no price/buy buttons on skins');
+  ok((await page.locator('#skins').textContent()).includes('Coming soon'), 'skins show Coming soon');
+  ok(!(await page.locator('#skins .small').textContent()).includes('find them in the Store'), 'skins intro does not route to the Store');
   await ctx.close();
 });
 
@@ -4074,7 +4172,7 @@ function installFakeFirebaseFull() {
   const fakeUser = {
     uid: 'google-uid-1', displayName: 'Dylan', email: 'dylan@example.com', isAnonymous: false,
     providerData: [{ providerId: 'google.com' }],
-    delete: async () => { window.__fakeUserDeleted = true; fakeAuth.currentUser = null; },
+    delete: async () => { if (window.__fakeAuthDeleteError) throw { code: window.__fakeAuthDeleteError }; window.__fakeUserDeleted = true; fakeAuth.currentUser = null; },
   };
   window.__fakeUser = fakeUser;
   const store = window.__fakeDbStore = { players: {}, friendCodes: {}, scores_daily: {}, scores_weekly: {}, challenges: {}, friendRequests: {} };
@@ -4087,7 +4185,13 @@ function installFakeFirebaseFull() {
       id,
       get: async () => { const d = store[coll][id]; return d ? { exists: true, id, data: () => ({ ...d }) } : { exists: false, id, data: () => ({}) }; },
       set: async (data, opts) => { store[coll][id] = opts && opts.merge ? { ...(store[coll][id] || {}), ...data } : { ...data }; },
-      update: async (data) => { store[coll][id] = { ...(store[coll][id] || {}), ...data }; },
+      update: async (data) => {
+        // Hide-from-global adversarial hook: a test can force ONE doc's
+        // update (or one collection's updates) to fail, to prove a
+        // partial re-stamp is reported instead of claimed as done.
+        if (window.__fakeFailUpdateId === id || window.__fakeFailUpdateCollection === coll) throw { code: 'unavailable' };
+        store[coll][id] = { ...(store[coll][id] || {}), ...data };
+      },
       delete: async () => {
         if (coll === 'challenges') throw { code: 'permission-denied' }; // rules: challenges are never deletable
         if (coll === window.__fakeFailCollection) throw { code: 'unavailable' };
@@ -4226,6 +4330,133 @@ await test('accounts: one failed remote step no longer aborts deletion (honest p
   eq(store.challenges.ch1.fromName, 'Deleted player', 'challenges still scrubbed');
   eq(await page.evaluate(() => window.__fakeUserDeleted), true, 'auth user still deleted');
   eq((await page.evaluate(() => window.__gb.accounts())).signedIn, false, 'local wipe still ran');
+  await ctx.close();
+});
+
+await test('accounts: deletion wipes EVERY account-data key locally, keeps device settings (Make It Real Dec 9)', async () => {
+  const { ctx, page } = await newDeletePage();
+  const ACCOUNT_KEYS = ['gb_xp', 'gb_games', 'gb_best', 'gb_history', 'gb_daily_best', 'gb_save', 'gb_friends', 'gb_missions', 'gb_streak', 'gb_cosmetics', 'gb_total_lines', 'gb_total_placed', 'gb_best_combo', 'gb_board_clears', 'gb_daily_done'];
+  await page.evaluate((keys) => {
+    for (const k of keys) localStorage.setItem(k, k === 'gb_friends' ? JSON.stringify([{ uid: 'other-1', code: 'XYZ789', displayName: 'Pal' }]) : '{"seeded":1}');
+    localStorage.setItem('gb_music', '0'); localStorage.setItem('gb_sfx', '0'); localStorage.setItem('gb_haptics', '0'); localStorage.setItem('gb_motion', '1');
+  }, ACCOUNT_KEYS);
+  const res = await page.evaluate(() => window.__gb.deleteAccount());
+  eq(res.ok, true, 'deletion reports ok');
+  const remaining = await page.evaluate((keys) => Object.fromEntries(keys.map((k) => [k, localStorage.getItem(k)])), ACCOUNT_KEYS);
+  for (const k of ACCOUNT_KEYS) eq(remaining[k], null, k + ' wiped by delete');
+  // gb_events is removed by the wipe, then the deletion's own audit log
+  // entry recreates it — it may only ever contain that one entry.
+  const events = await page.evaluate(() => JSON.parse(localStorage.getItem('gb_events') || '[]'));
+  ok(events.every((e) => (e.type || e.event || e.name || '') === 'account_deleted' || JSON.stringify(e).includes('account_deleted')), 'gb_events holds only the deletion log entry: ' + JSON.stringify(events));
+  // Device preferences are NOT account data and must survive.
+  eq(await page.evaluate(() => localStorage.getItem('gb_music')), '0', 'music setting preserved');
+  eq(await page.evaluate(() => localStorage.getItem('gb_sfx')), '0', 'sfx setting preserved');
+  eq(await page.evaluate(() => localStorage.getItem('gb_haptics')), '0', 'haptics setting preserved');
+  eq(await page.evaluate(() => localStorage.getItem('gb_motion')), '1', 'motion setting preserved');
+  eq(await page.evaluate(() => localStorage.getItem('gb_tut_done')), '1', 'tutorial flag preserved');
+  const acct = await page.evaluate(() => window.__gb.accounts());
+  ok(acct.friendCode && acct.friendCode !== 'ABC123', 'fresh guest profile created, old profile gone');
+  await ctx.close();
+});
+
+await test('accounts: requires-recent-login stops BEFORE any local wipe (adversarial, Make It Real Dec 9)', async () => {
+  const { ctx, page } = await newDeletePage(() => { window.__fakeAuthDeleteError = 'auth/requires-recent-login'; });
+  await page.evaluate(() => { localStorage.setItem('gb_friends', '[{"uid":"other-1"}]'); localStorage.setItem('gb_missions', '{"seeded":1}'); });
+  const res = await page.evaluate(() => window.__gb.deleteAccount());
+  eq(res.ok, false, 'deletion refuses on a stale session');
+  eq(res.reason, 'reauth-required', 'reason is reauth-required');
+  eq(await page.evaluate(() => localStorage.getItem('gb_best')), '500', 'local best NOT wiped on reauth stop');
+  eq(await page.evaluate(() => localStorage.getItem('gb_friends')), '[{"uid":"other-1"}]', 'local friends NOT wiped on reauth stop');
+  eq(await page.evaluate(() => localStorage.getItem('gb_missions')), '{"seeded":1}', 'local missions NOT wiped on reauth stop');
+  eq(await page.evaluate(() => window.__fakeUserDeleted), undefined, 'auth user NOT deleted');
+  await ctx.close();
+});
+
+await test('accounts: partial deletion through the UI shows the partial toast, not success (Make It Real Dec 9)', async () => {
+  const { ctx, page } = await newDeletePage(() => { window.__fakeFailCollection = 'scores_daily'; });
+  await page.click('#btn-title-settings');
+  await page.click('#btn-delete-account');
+  await page.click('#btn-delete-account');
+  await waitFor(async () => (await page.locator('#toast').textContent()).includes('some cloud data could not be removed'), 5000, 'partial toast shows');
+  eq(await page.locator('#toast').textContent(), 'Account deleted — some cloud data could not be removed', 'toast matches the partial outcome the code reports');
+  await ctx.close();
+});
+
+// ---------- Make It Real: hide-from-global retroactive (Dec 9, 2026) ----------
+// The toggle used to stamp only FUTURE submits, so a player who hid
+// after scoring stayed on the global boards. These tests seed a player
+// who ALREADY has scores on both boards (the delete-seed store) plus
+// another player's doc, then observe the Firestore docs themselves —
+// the source of truth — not the toggle's rendered state.
+async function seedOtherPlayerScore(page) {
+  await page.evaluate(() => {
+    window.__fakeDbStore.scores_daily['2026-12-09_other-1'] = { uid: 'other-1', date: '2026-12-09', displayName: 'Pal', score: 400, lines: 8, maxCombo: 2, hideFromGlobal: false };
+  });
+}
+
+await test('hide-from-global: toggling ON re-stamps existing daily + weekly docs; global board drops the player, own friends view keeps them', async () => {
+  const { ctx, page } = await newDeletePage();
+  await seedOtherPlayerScore(page);
+  const res = await page.evaluate(() => window.__gb.setHideGlobal(true));
+  eq(res.ok, true, 'hide reports ok: ' + JSON.stringify(res));
+  eq(res.restamp.updated, 2, 'both existing score docs were re-stamped');
+  eq(res.restamp.failed, 0, 'no re-stamp failures');
+  const store = await page.evaluate(() => window.__fakeDbStore);
+  eq(store.scores_daily['2026-12-09_google-uid-1'].hideFromGlobal, true, 'daily doc is hidden in Firestore');
+  eq(store.scores_weekly['2026-W50_google-uid-1'].hideFromGlobal, true, 'weekly doc is hidden in Firestore');
+  eq(store.scores_daily['2026-12-09_other-1'].hideFromGlobal, false, "another player's doc is untouched");
+  eq(store.players['google-uid-1'].hideFromGlobal, true, 'player doc flag synced');
+  const globalDaily = await page.evaluate(() => window.__gb.fetchBoard({ board: 'daily', scope: 'global', key: '2026-12-09' }));
+  ok(!globalDaily.entries.some((e) => e.uid === 'google-uid-1'), 'global daily board no longer lists the hidden player');
+  ok(globalDaily.entries.some((e) => e.uid === 'other-1'), 'global daily board still lists the other player');
+  const globalWeekly = await page.evaluate(() => window.__gb.fetchBoard({ board: 'weekly', scope: 'global', key: '2026-W50' }));
+  ok(!globalWeekly.entries.some((e) => e.uid === 'google-uid-1'), 'global weekly board no longer lists the hidden player');
+  const friendsDaily = await page.evaluate(() => window.__gb.fetchBoard({ board: 'daily', scope: 'friends', key: '2026-12-09' }));
+  ok(friendsDaily.entries.some((e) => e.uid === 'google-uid-1'), 'the player still sees their own score on the friends/self view');
+  await ctx.close();
+});
+
+await test('hide-from-global: toggling OFF re-stamps existing docs back to visible (symmetric)', async () => {
+  const { ctx, page } = await newDeletePage();
+  await page.evaluate(() => window.__gb.setHideGlobal(true));
+  const res = await page.evaluate(() => window.__gb.setHideGlobal(false));
+  eq(res.ok, true, 'un-hide reports ok: ' + JSON.stringify(res));
+  eq(res.restamp.updated, 2, 'both existing score docs were re-stamped back');
+  const store = await page.evaluate(() => window.__fakeDbStore);
+  eq(store.scores_daily['2026-12-09_google-uid-1'].hideFromGlobal, false, 'daily doc is visible again in Firestore');
+  eq(store.scores_weekly['2026-W50_google-uid-1'].hideFromGlobal, false, 'weekly doc is visible again in Firestore');
+  const globalDaily = await page.evaluate(() => window.__gb.fetchBoard({ board: 'daily', scope: 'global', key: '2026-12-09' }));
+  ok(globalDaily.entries.some((e) => e.uid === 'google-uid-1'), 'global daily board lists the player again after un-hide');
+  await ctx.close();
+});
+
+await test('hide-from-global: one failed doc update reports a partial hide, never a full one', async () => {
+  const { ctx, page } = await newDeletePage();
+  await page.evaluate(() => { window.__fakeFailUpdateId = '2026-W50_google-uid-1'; });
+  const res = await page.evaluate(() => window.__gb.setHideGlobal(true));
+  eq(res.ok, false, 'a partial re-stamp does not report ok');
+  eq(res.partial, true, 'the result names itself partial');
+  eq(res.restamp.failed, 1, 'exactly one doc failed');
+  eq(res.restamp.updated, 1, 'the other doc still updated (per-doc, not one atomic batch)');
+  const store = await page.evaluate(() => window.__fakeDbStore);
+  eq(store.scores_daily['2026-12-09_google-uid-1'].hideFromGlobal, true, 'daily doc hid');
+  eq(store.scores_weekly['2026-W50_google-uid-1'].hideFromGlobal, false, 'weekly doc is still visible — the honest state the UI must surface');
+  eq((await page.evaluate(() => window.__gb.accounts())).hideFromGlobal, true, 'local flag still flips so new submits stamp hidden');
+  await ctx.close();
+});
+
+await test('hide-from-global: the Friends panel surfaces a partial hide instead of claiming success', async () => {
+  const { ctx, page } = await newDeletePage();
+  await page.evaluate(() => { window.__fakeFailUpdateId = '2026-W50_google-uid-1'; });
+  await page.click('#btn-account');
+  await page.waitForSelector('#set-hide-global');
+  ok((await page.locator('#hide-global-note').textContent()).includes('already posted'), 'panel copy states the retroactive scope');
+  await page.evaluate(() => document.querySelector('#set-hide-global').click());
+  await waitFor(async () => (await page.locator('#acct-msg').textContent()).includes('still show on the global boards'), 5000, 'partial-hide message shows');
+  ok((await page.locator('#acct-msg').textContent()).includes('retry'), 'message names the retry path');
+  eq(await page.locator('#set-hide-global').isChecked(), true, 'toggle stays on (the desired state) while the message carries the partial truth');
+  const store = await page.evaluate(() => window.__fakeDbStore);
+  eq(store.scores_weekly['2026-W50_google-uid-1'].hideFromGlobal, false, 'weekly doc really is still visible behind that message');
   await ctx.close();
 });
 
