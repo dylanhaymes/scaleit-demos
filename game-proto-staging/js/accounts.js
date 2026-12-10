@@ -24,7 +24,7 @@
 // FIRESTORE DATA MODEL (paths are fixed here so the rules file and the
 // client agree; scores + challenges land in batch 2/3):
 //   players/{uid}            { displayName, friendCode, hideFromGlobal,
-//                              xp, games, best, provider, updatedAt }
+//                              xp, games, best, provider, photoURL (safe Google CDN only), updatedAt }
 //   scores_daily/{date}_{uid}  (batch 2) { uid, displayName, score, lines,
 //                              maxCombo, date, hideFromGlobal, ts }
 //   scores_weekly/{week}_{uid} (batch 2) { uid, displayName, score, week,
@@ -32,11 +32,12 @@
 //   challenges/{id}            (batch 3) { fromUid, toUid, seed, mode,
 //                              status, createdAt, expiresAt, scores: {} }
 //   friendCodes/{code}         (add-friend-by-code) { uid, displayName,
-//                              updatedAt } — public directory, one doc get
+//                              photoURL (safe Google CDN only), updatedAt } — public directory, one doc get
 //                              per lookup; written right after the player
 //                              doc sync below, deleted with the account.
 //   friendRequests/{id}        (friend requests) { fromUid, fromName,
-//                              toUid, toName, code, status, createdAt,
+//                              toUid, toName, code, fromPhotoURL/toPhotoURL
+//                              (safe Google CDN only), status, createdAt,
 //                              expiresAt } — see js/friendRequests.js.
 import { FIREBASE_CONFIG, isFirebaseConfigured, FACEBOOK_PROVIDER_ENABLED, FIREBASE_SDK_URLS } from './firebase-config.js';
 import { cleanDisplayName, nameIsClean, nameRejectMessage, defaultGuestName } from './names.js';
@@ -68,6 +69,37 @@ export const ACCOUNT_DATA_KEYS = [
 
 const FRIEND_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O/1/I/L
 const FRIEND_CODE_LEN = 6;
+
+// Profile-photo safety boundary (Dec 10, 2026).
+// - Shared/stored: ONLY a credential-free Google profile-CDN URL. No query
+//   string at all, so access tokens, signatures and signed URLs cannot
+//   pass; arbitrary hosts and Facebook URLs never pass.
+// - Own live session: Firebase may return a token-bearing or signed
+//   Facebook photo URL. It may be displayed only from memory for that
+//   signed-in player, on an allowlisted provider host, and is never
+//   persisted, logged, put in debugState, or sent to Firestore/friends.
+//   That means Facebook friends normally keep initial avatars; Google
+//   friends can show the safe public CDN photo.
+export function safeSharedPhotoURL(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) return '';
+    if (!/^lh[3-6]\.googleusercontent\.com$/.test(u.hostname) || u.pathname.length < 2) return '';
+    return u.href;
+  } catch { return ''; }
+}
+export function safeSessionPhotoURL(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    if (u.protocol !== 'https:' || u.username || u.password || u.hash) return '';
+    const host = u.hostname;
+    const allowed = /^lh[3-6]\.googleusercontent\.com$/.test(host)
+      || host === 'graph.facebook.com'
+      || host === 'platform-lookaside.fbsbx.com'
+      || host.endsWith('.fbcdn.net');
+    return allowed && u.pathname.length > 1 ? u.href : '';
+  } catch { return ''; }
+}
 
 // Set just before a redirect sign-in starts; cleared once the result is
 // handled at boot. Lets init() know the SDK must load to complete it.
@@ -157,6 +189,7 @@ export const Accounts = {
   _authWired: false, // the auth singleton keeps one listener for the page lifetime
   _listeners: new Set(),
   _redirectError: null, // last redirect sign-in failure code, for the panel to explain
+  _sessionPhotoURL: '', // memory only; may be token-bearing for Facebook, never persisted/shared
 
   get configured() { return isFirebaseConfigured(); },
   get facebookEnabled() { return FACEBOOK_PROVIDER_ENABLED; },
@@ -172,6 +205,8 @@ export const Accounts = {
   get displayName() { return this.profile?.displayName || defaultGuestName(); },
   get friendCode() { return this.profile?.friendCode || ''; },
   get hideFromGlobal() { return !!this.profile?.hideFromGlobal; },
+  get sessionPhotoURL() { return this.signedIn ? safeSessionPhotoURL(this._sessionPhotoURL) : ''; },
+  get sharedPhotoURL() { return this.signedIn ? safeSharedPhotoURL(this._sessionPhotoURL) : ''; },
 
   onChange(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); },
   _notify() { for (const fn of this._listeners) { try { fn(this.debugState()); } catch {} } },
@@ -303,12 +338,14 @@ export const Accounts = {
       if (this.profile?.cloudUid && String(this.profile.cloudUid).startsWith('preview-')) return;
       if (this.profile) { this.profile.cloudUid = null; this.profile.provider = 'guest'; this.saveProfile(); }
       if (this.fb) this.fb.user = null;
+      this._sessionPhotoURL = '';
       this._notify();
       return;
     }
     const providerId = user.providerData && user.providerData.length ? user.providerData[0].providerId : null;
     const provider = user.isAnonymous ? 'anonymous' : providerId === 'google.com' ? 'google' : providerId === 'facebook.com' ? 'facebook' : providerId === 'password' ? 'email' : 'google';
     if (this.fb) this.fb.user = user;
+    this._sessionPhotoURL = safeSessionPhotoURL(user.photoURL || user.providerData?.find((x) => x && x.photoURL)?.photoURL || '');
     // A sign-in that lands clears any earlier redirect failure — a stale
     // error must not keep showing after the player is actually in.
     this._redirectError = null;
@@ -348,6 +385,7 @@ export const Accounts = {
         games: Math.max(p.games, cloud.games || 0),
         best: Math.max(p.best, cloud.best || 0),
         provider: this.profile.provider,
+        photoURL: this.sharedPhotoURL || null,
         updatedAt: FieldValue ? FieldValue.serverTimestamp() : Date.now(),
       }, { merge: true });
       // Friend-code directory (public lookup for "add friend by code"):
@@ -360,6 +398,7 @@ export const Accounts = {
         await fb.db.collection(COLLECTIONS.friendCodes).doc(this.profile.friendCode).set({
           uid: fb.user.uid,
           displayName: this.profile.displayName,
+          photoURL: this.sharedPhotoURL || null,
           updatedAt: FieldValue ? FieldValue.serverTimestamp() : Date.now(),
         }, { merge: true });
       } catch {}
@@ -477,6 +516,7 @@ export const Accounts = {
     try { localStorage.removeItem(REDIRECT_FLAG); } catch {}
     if (this.profile) { this.profile.cloudUid = null; this.profile.provider = 'guest'; this.saveProfile(); }
     if (this.fb) this.fb.user = null;
+    this._sessionPhotoURL = '';
     Analytics.log('account_signed_out', {});
     this._notify();
     return { ok: true };
@@ -646,6 +686,7 @@ export const Accounts = {
     }
     for (const k of ACCOUNT_DATA_KEYS) { try { localStorage.removeItem(k); } catch {} }
     this.fb = null;
+    this._sessionPhotoURL = '';
     this.profile = this.freshGuestProfile();
     this.saveProfile();
     Analytics.log('account_deleted', { partial: failed.length > 0 });

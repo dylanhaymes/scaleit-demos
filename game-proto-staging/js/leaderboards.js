@@ -35,7 +35,7 @@
 // - Fairness: this module only RECORDS scores. It never touches
 //   difficulty, pieces, timer or scoring, and nothing in it is imported
 //   by difficulty.js.
-import { Accounts, COLLECTIONS } from './accounts.js';
+import { Accounts, COLLECTIONS, safeSharedPhotoURL } from './accounts.js';
 import { localDateKey } from './rng.js';
 import { cleanDisplayName } from './names.js';
 
@@ -132,6 +132,28 @@ export function parseInviteLink(url) {
   } catch { return null; }
 }
 
+// Facebook Share Dialog, URL form (Meta for Developers, Share Dialog):
+// facebook.com/dialog/share needs app_id + href, and the redirect form
+// needs redirect_uri back to the game. No Facebook JS SDK, no tracker,
+// no new permission — the dialog only ever opens on the player's tap,
+// and it posts the link to their own timeline if they choose to. This
+// is deliberately NOT an invite API: Meta offers an external web game
+// no non-player friend picker, no friend list (user_friends only
+// returns people already playing, behind App Review), and says not to
+// use the desktop-only Send Dialog for app invites. The player picks
+// who gets their personal link; Clearbloom never sees their friends.
+export const FACEBOOK_APP_ID = '30785488027704525';
+export function facebookShareDialogURL(href, redirectUri) {
+  if (!href) return null;
+  const p = new URLSearchParams({
+    app_id: FACEBOOK_APP_ID,
+    display: 'popup',
+    href,
+    redirect_uri: redirectUri || `${location.origin}${location.pathname}`,
+  });
+  return `https://www.facebook.com/dialog/share?${p.toString()}`;
+}
+
 // One board row: rank medal (gold/silver/bronze for 1/2/3), the escaped
 // display name, a YOU badge on the player's own row, and a thousands
 // separator on the score. Pure — no DOM, no network.
@@ -146,20 +168,20 @@ export const Leaderboards = {
   friends() {
     try {
       const list = JSON.parse(localStorage.getItem(FRIENDS_KEY) || '[]');
-      return Array.isArray(list) ? list.filter((f) => f && typeof f.uid === 'string') : [];
+      return Array.isArray(list) ? list.filter((f) => f && typeof f.uid === 'string').map((f) => ({ ...f, photoURL: safeSharedPhotoURL(f.photoURL) })) : [];
     } catch { return []; }
   },
   saveFriends(list) {
     try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(list.slice(0, MAX_FRIENDS))); } catch {}
   },
-  addFriend({ uid, code, displayName }) {
+  addFriend({ uid, code, displayName, photoURL }) {
     // Codes are validated against the same shape firestore.rules enforces
     // (^[A-Z0-9]{6}$) — the generator only makes unambiguous codes, but a
     // code with a 1 or 0 in it is still a valid code, never a bad invite.
     if (typeof uid !== 'string' || !uid || typeof code !== 'string' || !/^[A-Z0-9]{6}$/.test(code)) return { ok: false, reason: 'bad-invite' };
     const name = cleanDisplayName(displayName || '') || 'Friend';
     const list = this.friends().filter((f) => f.uid !== uid);
-    list.push({ uid, code, displayName: name, addedAt: Date.now() });
+    list.push({ uid, code, displayName: name, photoURL: safeSharedPhotoURL(photoURL), addedAt: Date.now() });
     this.saveFriends(list);
     return { ok: true, name };
   },
@@ -170,6 +192,11 @@ export const Leaderboards = {
   // Invite links only make sense once signed in: a guest's local guestUid
   // never appears on a board, and it goes stale the moment they sign in
   // (their cloudUid differs). Guests get the sign-in prompt instead.
+  // The link always lands on the web game, which is playable today on
+  // every platform. There is no Play listing yet, so there is no
+  // download button or promise anywhere in this flow; when the Android
+  // app is actually live, the recipient preview is the seam for a
+  // get/open-app path that keeps these same invite parameters.
   inviteLink() {
     if (!Accounts.signedIn || !Accounts.uid) return null;
     const base = `${location.origin}${location.pathname}`;
@@ -208,7 +235,7 @@ export const Leaderboards = {
       if (!snap.exists) return { ok: false, reason: 'not-found' };
       const data = snap.data() || {};
       if (!data.uid || typeof data.uid !== 'string') return { ok: false, reason: 'not-found' };
-      return { ok: true, uid: data.uid, code, name: cleanDisplayName(data.displayName || '') || 'Friend' };
+      return { ok: true, uid: data.uid, code, name: cleanDisplayName(data.displayName || '') || 'Friend', photoURL: safeSharedPhotoURL(data.photoURL) };
     } catch (e) {
       return { ok: false, reason: 'lookup-unavailable' };
     }

@@ -497,6 +497,40 @@ await test('timer: timeout ends the game, panel shows the reason (no revive)', a
   await page.close();
 });
 
+await test('game over: crowded panel keeps a large reason badge and Play again on phone', async () => {
+  const { page } = await newPage();
+  await startClassic(page);
+  await setupBoard(page, ROW7, [0, 0, 0]);
+  await page.evaluate(() => window.__gb.place(0, 7, 7));
+  await page.evaluate(() => { window.__gb.setCharges({}); window.__gb.setTimeLeft(0.3); });
+  await waitOverPanel(page);
+  await page.evaluate(() => {
+    document.getElementById('ov-new').classList.remove('hidden');
+    document.querySelectorAll('#ov-stars span').forEach((s) => s.classList.add('lit'));
+    document.getElementById('ov-xp').textContent = '+120 XP · Player Level 12 — unlocked: Gummy Garden!';
+    const m = document.getElementById('ov-missions');
+    m.textContent = '★ Mission complete: Clear 25 lines · All 3 done — bonus star! · 7-day streak — you earned a streak freeze!';
+    m.classList.remove('hidden');
+  });
+  for (const reason of ["Time's up!", 'No space left!']) {
+    await page.evaluate((t) => { document.getElementById('ov-why').textContent = t; }, reason);
+    const g = await page.evaluate(() => {
+      const r = document.getElementById('ov-why'), p = document.querySelector('#over .panel'), a = document.getElementById('btn-again'), o = document.getElementById('over');
+      const cs = getComputedStyle(r);
+      return { font: parseFloat(cs.fontSize), transform: cs.textTransform, color: cs.color, badge: r.getBoundingClientRect().toJSON(),
+        panel: p.getBoundingClientRect().toJSON(), again: a.getBoundingClientRect().toJSON(), scrollHeight: o.scrollHeight, clientHeight: o.clientHeight };
+    });
+    ok(g.font >= 22, `${reason} badge type is large (${g.font}px)`);
+    eq(g.transform, 'uppercase', `${reason} rendered uppercase without changing text`);
+    eq(g.color, 'rgb(255, 255, 255)', `${reason} badge has high-contrast white words`);
+    ok(g.badge.left >= g.panel.left && g.badge.right <= g.panel.right, `${reason} badge is not clipped`);
+    ok(g.panel.top >= 0 && g.panel.bottom <= 844, `${reason} crowded panel fits phone height`);
+    ok(g.again.top >= 0 && g.again.bottom <= 844, `${reason} Play again stays on phone screen`);
+    ok(g.scrollHeight <= g.clientHeight, `${reason} crowded panel needs no extra scrolling`);
+  }
+  await page.close();
+});
+
 await test('power-ups: 3-line combo earns a charge (Bomb first)', async () => {
   const { page } = await newPage();
   await startClassic(page);
@@ -3348,16 +3382,221 @@ await test('invite link: a guest gets the sign-in prompt, not an inert add', asy
   await ctx.close();
 });
 
-await test('accounts: Facebook button face reflects sign-in state like the Google button', async () => {
+await test('invites: signed-in share sheet / Facebook dialog / copy carry the personal link; guests get none', async () => {
   const { ctx, page } = await newPage();
-  await page.evaluate(() => window.__gb.setAccountPreview('facebook'));
   await page.click('#btn-account');
-  eq(await page.locator('#btn-sign-facebook').textContent(), 'Signed in with Facebook ✓', 'Facebook button says signed in with Facebook');
+  ok(!(await page.locator('#acct-invite').isVisible()), 'guest sees no invite actions');
+  eq(await page.evaluate(() => window.__gb.inviteLink()), null, 'guest has no personal link to break');
+  await page.evaluate(() => {
+    window.__gb.setAccountName('Dylan');
+    window.__gb.setAccountPreview('facebook');
+    window.__copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied.push(t); } } });
+    window.__shareCalls = [];
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async (o) => { window.__shareCalls.push(o); } });
+  });
+  ok(await page.locator('#acct-invite').isVisible(), 'signed-in player sees invite actions');
+  eq(await page.locator('#btn-invite-friends').textContent(), 'Invite Facebook friends', 'Facebook player gets Facebook wording');
+  ok((await page.locator('#acct-invite-note').textContent()).includes("doesn't give Clearbloom your friend list"), 'note never claims a friend picker/list');
+  const link = await page.evaluate(() => window.__gb.inviteLink());
+  ok(link.includes('friend=preview-facebook') && /code=[A-Z0-9]{6}/.test(link), 'personal link carries uid + code: ' + link);
+  // Native share sheet gets exactly that link.
+  await page.click('#btn-invite-friends');
+  await waitFor(async () => (await page.evaluate(() => window.__shareCalls.length)) === 1, 5000, 'share sheet called');
+  eq((await page.evaluate(() => window.__shareCalls[0])).url, link, 'share sheet url is the personal invite');
+  // Cancelling the sheet is quiet: no toast, no copy.
+  await page.evaluate(() => {
+    document.getElementById('toast').textContent = 'sentinel';
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async () => { throw new DOMException('closed', 'AbortError'); } });
+  });
+  await page.click('#btn-invite-friends');
+  await sleep(300);
+  eq(await page.locator('#toast').textContent(), 'sentinel', 'AbortError shows no toast');
+  eq(await page.evaluate(() => window.__copied.length), 0, 'AbortError copies nothing');
+  // A real share failure falls back to copy, honestly labelled.
+  await page.evaluate(() => Object.defineProperty(navigator, 'share', { configurable: true, value: async () => { throw new Error('no sheet'); } }));
+  await page.click('#btn-invite-friends');
+  await waitFor(async () => (await page.locator('#toast').textContent()).includes('copied instead'), 5000, 'failure fallback toast');
+  eq(await page.evaluate(() => window.__copied[0]), link, 'failure fallback copied the personal link');
+  // No share sheet at all (desktop / Android WebView): copy still works.
+  await page.evaluate(() => Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }));
+  await page.click('#btn-invite-friends');
+  await waitFor(async () => (await page.evaluate(() => window.__copied.length)) === 2, 5000, 'no-share copy fallback');
+  await page.click('#btn-acct-copy-invite');
+  await waitFor(async () => (await page.evaluate(() => window.__copied.length)) === 3, 5000, 'explicit copy button');
+  eq(await page.evaluate(() => window.__copied[2]), link, 'copy button copied the personal link');
+  // Facebook Share Dialog: plain URL on tap, no SDK in the page.
+  await page.evaluate(() => { window.__opened = []; window.open = (u, t, f) => { window.__opened.push({ u, t, f }); return {}; }; });
+  await page.click('#btn-invite-facebook');
+  await waitFor(async () => (await page.evaluate(() => window.__opened.length)) === 1, 5000, 'Facebook dialog opened');
+  const opened = await page.evaluate(() => window.__opened[0]);
+  const dialog = new URL(opened.u);
+  eq(dialog.origin + dialog.pathname, 'https://www.facebook.com/dialog/share', 'official Share Dialog endpoint');
+  eq(dialog.searchParams.get('app_id'), '30785488027704525', 'dialog carries the Clearbloom app id');
+  eq(dialog.searchParams.get('href'), link, 'dialog href is the personal invite, params intact');
+  eq(dialog.searchParams.get('redirect_uri'), `http://localhost:${PORT}/`, 'dialog redirects back to the game');
+  ok(opened.u.includes('href=http%3A%2F%2F'), 'personal href is URL-encoded in the dialog URL');
+  eq(await page.evaluate(() => !!document.querySelector('script[src*="facebook"], script[src*="connect.facebook"]')), false, 'no Facebook SDK/tracker script');
+  // Open Graph preview tags, and deliberately no canonical og:url.
+  const og = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('meta[property]')].map((m) => [m.getAttribute('property'), m.getAttribute('content')])));
+  eq(og['og:title'], 'Clearbloom', 'og:title');
+  ok(og['og:description'] && og['og:description'].includes('gold stars'), 'og:description');
+  eq(og['og:image'], 'https://clearbloom-game.web.app/icons/icon-512.png', 'og:image is the public icon');
+  eq(og['og:type'], 'website', 'og:type');
+  eq(og['fb:app_id'], '30785488027704525', 'fb:app_id');
+  eq('og:url' in og, false, 'no og:url to strip invite parameters');
+  ok(!/download|google play|app store/i.test(await page.locator('#acct-invite').textContent()), 'no download promise before Play exists');
+  await ctx.close();
+});
+
+await test('invites: a shared personal link lands a new recipient on the preview', async () => {
+  const { ctx, page } = await newPage();
+  await page.evaluate(() => { window.__gb.setAccountName('Dylan'); window.__gb.setAccountPreview('facebook'); });
+  const link = await page.evaluate(() => window.__gb.inviteLink());
+  await ctx.close();
+  const url = new URL(link);
+  url.searchParams.set('test', '1');
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page2 = await ctx2.newPage();
+  await page2.addInitScript(() => { localStorage.setItem('gb_tut_done', '1'); });
+  await page2.goto(url.toString());
+  await page2.waitForSelector('#btn-play');
+  await waitFor(async () => page2.locator('#invite.show').isVisible(), 8000, 'recipient preview shows');
+  eq(await page2.locator('#invite-name').textContent(), 'Dylan', 'preview names the inviter from the shared link');
+  ok(await page2.locator('#btn-invite-signin').isVisible(), 'guest recipient is offered sign-in');
+  ok(await page2.locator('#btn-invite-decline').isVisible(), 'recipient can say Not now');
+  await ctx2.close();
+});
+
+await test('accounts: provider buttons never duplicate after sign-in; guest friend note clears', async () => {
+  const { ctx, page } = await newPage();
+  const visibleProviders = () => page.evaluate(() => ['btn-sign-google', 'btn-sign-facebook']
+    .filter((id) => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none';
+    }));
+  // Open as a guest first, exactly like Dylan's live flow: this plants
+  // the dependency note that used to remain after Facebook sign-in.
+  await page.click('#btn-account');
+  eq(JSON.stringify(await visibleProviders()), JSON.stringify(['btn-sign-google', 'btn-sign-facebook']), 'guest sees both provider buttons');
+  eq(await page.locator('#btn-sign-google').textContent(), 'Sign in with Google', 'guest Google invite label');
+  eq(await page.locator('#btn-sign-facebook').textContent(), 'Sign in with Facebook', 'guest Facebook invite label');
+  ok(await page.locator('#acct-email').isVisible(), 'guest sees the email form');
+  const stale = 'Sign in to add friends — friends are saved to your account.';
+  eq(await page.locator('#acct-friend-add-msg').textContent(), stale, 'guest dependency note is present before sign-in');
+  await page.evaluate((text) => { document.getElementById('friend-add-msg').textContent = text; }, stale);
+
+  await page.evaluate(() => window.__gb.setAccountPreview('facebook'));
+  ok(await page.locator('#btn-sign-facebook').isVisible(), 'Facebook button visible after Facebook sign-in');
   ok(await page.locator('#btn-sign-facebook').isDisabled(), 'Facebook button disabled while signed in');
-  eq(await page.locator('#btn-sign-google').textContent(), 'Signed in with Facebook ✓', 'Google button carries the same state (parity)');
+  eq(await page.locator('#btn-sign-facebook').textContent(), 'Signed in with Facebook ✓', 'Facebook button says signed in with Facebook');
+  ok(await page.locator('#btn-sign-google').isHidden(), 'Google button hidden after Facebook sign-in');
+  eq((await visibleProviders()).length, 1, 'exactly one provider button visible after Facebook sign-in');
+  eq(await page.locator('#acct-friend-add-msg').textContent(), '', 'stale guest note cleared from Friends panel');
+  eq(await page.locator('#friend-add-msg').textContent(), '', 'stale guest note cleared from boards friend-add surface');
+
   await page.click('#btn-sign-out');
   await waitFor(async () => (await page.evaluate(() => window.__gb.accounts())).status === 'guest', 5000, 'back to guest');
-  eq(await page.locator('#btn-sign-facebook').textContent(), 'Sign in with Facebook', 'Facebook button invites sign-in again as guest');
+  eq(JSON.stringify(await visibleProviders()), JSON.stringify(['btn-sign-google', 'btn-sign-facebook']), 'both provider buttons return after sign-out');
+  eq(await page.locator('#btn-sign-google').textContent(), 'Sign in with Google', 'Google invite label returns');
+  eq(await page.locator('#btn-sign-facebook').textContent(), 'Sign in with Facebook', 'Facebook invite label returns');
+  ok(await page.locator('#acct-email').isVisible(), 'email form returns after sign-out');
+
+  await page.evaluate(() => window.__gb.setAccountPreview('google'));
+  ok(await page.locator('#btn-sign-google').isVisible(), 'Google button visible after Google sign-in');
+  ok(await page.locator('#btn-sign-google').isDisabled(), 'Google button disabled while signed in');
+  eq(await page.locator('#btn-sign-google').textContent(), 'Signed in with Google ✓', 'Google button says signed in with Google');
+  ok(await page.locator('#btn-sign-facebook').isHidden(), 'Facebook button hidden after Google sign-in');
+  eq((await visibleProviders()).length, 1, 'exactly one provider button visible after Google sign-in');
+
+  // Email/private sessions get neither provider button. A real status
+  // message must survive the stale-note cleanup.
+  await page.evaluate(() => { document.getElementById('acct-friend-add-msg').textContent = "That's your own code."; });
+  await page.evaluate(() => window.__gb.setAccountPreview('email'));
+  eq((await visibleProviders()).length, 0, 'both provider buttons hidden for email sign-in');
+  ok(await page.locator('#btn-sign-out').isVisible(), 'Sign out carries the email signed-in state');
+  eq(await page.locator('#acct-friend-add-msg').textContent(), "That's your own code.", 'non-stale friend-add message is preserved');
+  await ctx.close();
+});
+
+await test('friends panel: only internal body scrolls, fixed X closes, safe photos fall back to initials', async () => {
+  const { ctx, page } = await newPage();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+  await page.route('https://lh3.googleusercontent.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png }));
+  await page.route('https://graph.facebook.com/**', (r) => r.request().url().includes('/broken/')
+    ? r.fulfill({ status: 404, body: 'no' })
+    : r.fulfill({ status: 200, contentType: 'image/png', body: png }));
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.evaluate(() => window.__gb.setAccountName('Dylan Haymes'));
+  await page.click('#btn-account');
+  const before = await page.evaluate(() => {
+    const o = document.getElementById('account'), p = o.querySelector('.friends-panel'), b = document.getElementById('acct-scroll'), x = document.getElementById('btn-acct-x');
+    return { overlayOverflow: getComputedStyle(o).overflowY, panelOverflow: getComputedStyle(p).overflowY, bodyOverflow: getComputedStyle(b).overflowY,
+      bodyScrolls: b.scrollHeight > b.clientHeight, overlayTop: o.scrollTop, x: x.getBoundingClientRect().toJSON(), panel: p.getBoundingClientRect().toJSON(), body: b.getBoundingClientRect().toJSON() };
+  });
+  eq(before.overlayOverflow, 'hidden', 'Friends overlay itself does not scroll');
+  eq(before.panelOverflow, 'hidden', 'rounded Friends panel clips contents');
+  eq(before.bodyOverflow, 'auto', 'Friends body is the scroll container');
+  ok(before.bodyScrolls, 'Friends body has internal overflow on phone');
+  ok(before.body.left >= before.panel.left && before.body.right <= before.panel.right && before.body.bottom <= before.panel.bottom, 'scroll body and scrollbar stay inside rounded panel');
+  await page.evaluate(() => { document.getElementById('acct-scroll').scrollTop = 9999; });
+  const after = await page.evaluate(() => ({ overlayTop: document.getElementById('account').scrollTop, bodyTop: document.getElementById('acct-scroll').scrollTop, x: document.getElementById('btn-acct-x').getBoundingClientRect().toJSON() }));
+  eq(after.overlayTop, 0, 'overlay scrollTop stays zero');
+  ok(after.bodyTop > 0, 'internal body scrolled');
+  eq(after.x.top, before.x.top, 'X stays fixed while body scrolls');
+  ok(await page.locator('#btn-acct-x').isVisible(), 'X visible after scrolling');
+  eq(await page.locator('#btn-acct-x').getAttribute('aria-label'), 'Close Friends', 'X has accessible label');
+  await page.click('#btn-acct-x');
+  ok(!(await page.locator('#account.show').isVisible()), 'X closes Friends without scrolling to Done');
+
+  // Facebook token-bearing photo: own memory/session display only.
+  await page.evaluate(() => window.__gb.setAccountPreview('facebook', 'https://graph.facebook.com/123/picture?access_token=TESTONLY'));
+  await page.click('#btn-account');
+  await waitFor(async () => (await page.locator('#acct-own-avatar img.avatar-photo').count()) === 1, 5000, 'own Facebook photo');
+  eq(await page.locator('#acct-chip-initial img.avatar-photo').count(), 1, 'title chip shows own photo');
+  const leak = await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, debug: window.__gb.accounts() }).includes('TESTONLY'));
+  eq(leak, false, 'Facebook token is not persisted or in debugState');
+  const safety = await page.evaluate(async () => {
+    const m = await import('/js/accounts.js');
+    return {
+      google: m.safeSharedPhotoURL('https://lh3.googleusercontent.com/a/abc=s96-c'),
+      googleQuery: m.safeSharedPhotoURL('https://lh3.googleusercontent.com/a/abc?token=x'),
+      fb: m.safeSharedPhotoURL('https://graph.facebook.com/123/picture?access_token=x'),
+      evil: m.safeSharedPhotoURL('https://evil.example/a.png'),
+      http: m.safeSharedPhotoURL('http://lh3.googleusercontent.com/a/abc'),
+    };
+  });
+  ok(safety.google.includes('lh3.googleusercontent.com'), 'credential-free Google CDN photo can be shared');
+  eq(safety.googleQuery + safety.fb + safety.evil + safety.http, '', 'query/Facebook/arbitrary/http photos cannot be shared');
+
+  const googlePhoto = 'https://lh3.googleusercontent.com/a/friend=s96-c';
+  await page.evaluate((photoURL) => {
+    window.__gb.addFriend({ uid: 'photo-friend', code: 'ABC234', displayName: 'Photo Pal', photoURL });
+    window.__gb.addFriend({ uid: 'evil-friend', code: 'DEF234', displayName: 'Initial Pal', photoURL: 'https://evil.example/x.png' });
+  }, googlePhoto);
+  await page.click('#btn-acct-x'); await page.click('#btn-account');
+  eq(await page.locator('#acct-friend-list img.avatar-photo').count(), 1, 'only safe Google friend photo renders');
+  ok((await page.locator('#acct-friend-list').textContent()).includes('I'), 'unsafe friend keeps initial avatar');
+  const rows = await page.evaluate((photoURL) => ({
+    incoming: window.__gb.friendRequestRowHTML({ id: '1', fromName: 'Req Pal', fromPhotoURL: photoURL, code: 'ABC234', expiresAt: Date.now() + 86400000 }, 'incoming'),
+    outgoing: window.__gb.friendRequestRowHTML({ id: '2', toName: 'Out Pal', toPhotoURL: 'https://evil.example/x.png', code: 'DEF234', expiresAt: Date.now() + 86400000 }, 'outgoing'),
+  }), googlePhoto);
+  ok(rows.incoming.includes('avatar-photo'), 'incoming request can show safe photo');
+  ok(!rows.outgoing.includes('avatar-photo') && rows.outgoing.includes('>O<'), 'outgoing unsafe photo falls back to initial');
+  await page.evaluate((photoURL) => window.__gb.renderFriendPreviewForTest({ uid: 'preview', code: 'GHJ234', name: 'Preview Pal', photoURL }), googlePhoto);
+  eq(await page.locator('#acct-friend-preview img.avatar-photo').count(), 1, 'code preview shows safe photo');
+
+  // Broken provider image removes itself, initial remains.
+  await page.evaluate(() => window.__gb.setAccountPreview('facebook', 'https://graph.facebook.com/broken/picture?access_token=TESTONLY'));
+  await waitFor(async () => (await page.locator('#acct-own-avatar img.avatar-photo').count()) === 0, 5000, 'broken photo removed');
+  eq(await page.locator('#acct-own-avatar').textContent(), 'D', 'broken photo falls back to initial');
+
+  // Desktop geometry uses the same scoped containers.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const desk = await page.evaluate(() => ({ o: getComputedStyle(document.getElementById('account')).overflowY, b: getComputedStyle(document.getElementById('acct-scroll')).overflowY, x: !!document.getElementById('btn-acct-x').offsetParent }));
+  eq(desk.o, 'hidden', 'desktop overlay does not scroll');
+  eq(desk.b, 'auto', 'desktop body scrolls internally');
+  ok(desk.x, 'desktop X visible');
   await ctx.close();
 });
 

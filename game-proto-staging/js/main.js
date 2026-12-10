@@ -11,8 +11,8 @@ import { SHAPES, makePiece, setActivePalette } from './pieces.js';
 import { APP_NAME } from './brand.js';
 import { Sprites } from './sprites.js';
 import { PACKS, packBySlug, isPackUnlocked, lockText, loadCosmetics, selectedPack, setSelectedPack, toggleFavorite, recolorHex, unlockContext } from './cosmetics.js';
-import { Accounts, authErrorMessage } from './accounts.js';
-import { Leaderboards, mockBoard, sampleRank, boardKey, weekKeyFor, escapeHtml } from './leaderboards.js';
+import { Accounts, authErrorMessage, safeSharedPhotoURL, safeSessionPhotoURL } from './accounts.js';
+import { Leaderboards, mockBoard, sampleRank, boardKey, weekKeyFor, escapeHtml, facebookShareDialogURL } from './leaderboards.js';
 import { Challenges, challengeRng, challengeStatus, timeLeftText, headToHead } from './challenges.js';
 import { FriendRequests, requestTimeLeftText } from './friendRequests.js';
 import { Store } from './store.js';
@@ -1637,15 +1637,19 @@ function refreshAccountUI() {
   const cfg = st.configured;
   const setBtn = (id, enabled, title) => { const b = $(id); if (!b) return; b.disabled = !enabled; if (title !== undefined) b.title = title; };
   setBtn('btn-sign-google', cfg && !st.signedIn, cfg ? '' : "Sign-in isn't set up yet — keep playing as a guest");
-  // A greyed-out "Sign in with Google" reads as broken when signed in
-  // (Dylan, Nov 15): say so on the button's face, per provider.
+  // Each provider button speaks only for itself. A guest sees both
+  // choices; a Google/Facebook player sees only their own disabled
+  // confirmation; email/private sessions see neither provider button
+  // (the signed-in line + Sign out carry that state). Relabelling both
+  // buttons to the current provider produced two identical buttons
+  // after Facebook sign-in (Dylan's live screenshot, Dec 10, 2026).
   const gBtn = $('btn-sign-google');
-  if (gBtn) gBtn.textContent = st.signedIn
-    ? (st.provider === 'google' ? 'Signed in with Google ✓'
-      : st.provider === 'facebook' ? 'Signed in with Facebook ✓'
-      : st.provider === 'email' ? 'Signed in with email ✓'
-      : 'Signed in ✓')
-    : 'Sign in with Google';
+  if (gBtn) {
+    gBtn.textContent = st.signedIn && st.provider === 'google'
+      ? 'Signed in with Google ✓'
+      : 'Sign in with Google';
+    gBtn.classList.toggle('hidden', st.signedIn && st.provider !== 'google');
+  }
   // Persistent proof of which account is signed in: the provider email
   // (display-only — never written to Firestore). Hidden for guests and
   // for anonymous/private sessions, which have no email.
@@ -1664,16 +1668,23 @@ function refreshAccountUI() {
   // 2026): same rule as the Google button — enabled for a guest whenever
   // sign-in is configured, disabled while signed in.
   setBtn('btn-sign-facebook', cfg && !st.signedIn, cfg ? '' : "Sign-in isn't set up yet — keep playing as a guest");
-  // Parity with the Google button above: the Facebook button's face also
-  // reflects sign-in state (per provider) instead of sitting disabled
-  // still reading "Sign in with Facebook" while signed in.
   const fBtn = $('btn-sign-facebook');
-  if (fBtn) fBtn.textContent = st.signedIn
-    ? (st.provider === 'facebook' ? 'Signed in with Facebook ✓'
-      : st.provider === 'google' ? 'Signed in with Google ✓'
-      : st.provider === 'email' ? 'Signed in with email ✓'
-      : 'Signed in ✓')
-    : 'Sign in with Facebook';
+  if (fBtn) {
+    fBtn.textContent = st.signedIn && st.provider === 'facebook'
+      ? 'Signed in with Facebook ✓'
+      : 'Sign in with Facebook';
+    fBtn.classList.toggle('hidden', st.signedIn && st.provider !== 'facebook');
+  }
+  // The guest dependency note must not survive sign-in. Clear only that
+  // exact stale sentence, in both friend-add surfaces; real validation,
+  // status, and error messages stay untouched.
+  if (st.signedIn) {
+    const stale = 'Sign in to add friends — friends are saved to your account.';
+    for (const id of ['acct-friend-add-msg', 'friend-add-msg']) {
+      const el = $(id);
+      if (el && el.textContent === stale) el.textContent = '';
+    }
+  }
   // Email form: a signed-in player doesn't need it (the Sign out button
   // takes its place); its buttons follow the same configured rule.
   const emailBlock = $('acct-email');
@@ -1689,12 +1700,32 @@ function refreshAccountUI() {
   if (chip) {
     chip.classList.toggle('hidden', !st.signedIn);
     if (st.signedIn) {
-      if (chipInitial) chipInitial.textContent = initialOf(st.displayName);
+      renderAvatarEl(chipInitial, st.displayName, Accounts.sessionPhotoURL);
       if (chipName) chipName.textContent = String(st.displayName || '').split(/\s+/)[0] || st.displayName;
     }
   }
+  const ownAvatar = $('acct-own-avatar');
+  if (ownAvatar) {
+    ownAvatar.classList.toggle('hidden', !st.signedIn);
+    if (st.signedIn) renderAvatarEl(ownAvatar, st.displayName, Accounts.sessionPhotoURL);
+  }
   const titleSignIn = $('btn-title-signin');
   if (titleSignIn) titleSignIn.classList.toggle('hidden', st.signedIn || !cfg);
+  // Invites are signed-in only — a guest has no personal link, so they
+  // never meet a broken invite button. Facebook wording stays honest:
+  // there is no friend picker and Clearbloom never sees a friend list;
+  // the player sends their own link to whoever they choose.
+  const inviteBlock = $('acct-invite');
+  if (inviteBlock) {
+    inviteBlock.classList.toggle('hidden', !st.signedIn);
+    const fb = st.provider === 'facebook';
+    const inviteBtn = $('btn-invite-friends');
+    if (inviteBtn) inviteBtn.textContent = fb ? 'Invite Facebook friends' : 'Invite friends';
+    const inviteNote = $('acct-invite-note');
+    if (inviteNote) inviteNote.textContent = fb
+      ? "Facebook doesn't give Clearbloom your friend list, so you pick who gets your personal link — Messenger, Facebook, texts, anywhere. They can play on the web right away, then sign in and add you."
+      : 'Send your personal link and you pick who gets it. They can play on the web right away, then sign in and add you.';
+  }
   const msg = $('acct-msg');
   if (msg && !msg.dataset.sticky) { msg.textContent = ''; msg.classList.remove('error'); }
   refreshRankChip(); // sign-in state changes which rank path the chip uses
@@ -1703,6 +1734,27 @@ function refreshAccountUI() {
 function initialOf(name) {
   const c = String(name || '').trim()[0];
   return c ? c.toUpperCase() : '?';
+}
+// Initials always render underneath. A photo is only an overlay; if the
+// provider image fails, the capture-phase error handler removes the img
+// and the initial remains — never a broken-image icon.
+document.addEventListener('error', (e) => {
+  if (e.target?.classList?.contains('avatar-photo')) e.target.remove();
+}, true);
+function avatarPhotoImg(url) {
+  const img = document.createElement('img');
+  img.className = 'avatar-photo'; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.src = url;
+  return img;
+}
+function renderAvatarEl(el, name, sessionURL) {
+  if (!el) return;
+  el.textContent = initialOf(name);
+  const safe = safeSessionPhotoURL(sessionURL);
+  if (safe) el.appendChild(avatarPhotoImg(safe));
+}
+function avatarHTML(name, sharedURL) {
+  const safe = safeSharedPhotoURL(sharedURL);
+  return `<span class="friend-avatar" aria-hidden="true">${escapeHtml(initialOf(name))}${safe ? `<img class="avatar-photo" alt="" referrerpolicy="no-referrer" src="${escapeHtml(safe)}">` : ''}</span>`;
 }
 function acctMsg(text, isError) {
   const msg = $('acct-msg');
@@ -1737,6 +1789,7 @@ $('btn-account').onclick = openAccount;
 $('btn-title-signin').onclick = () => { openAccount(); };
 $('btn-set-account').onclick = () => { show('settings', false); openAccount(); };
 $('btn-acct-close').onclick = () => show('account', false);
+$('btn-acct-x').onclick = () => show('account', false);
 // Save is the one clear path to play without an account (Dylan, Nov 12):
 // it saves the typed name to the guest profile and closes the panel so
 // the player is back in the game — no separate "play signed in with no
@@ -1763,6 +1816,60 @@ $('btn-copy-code').onclick = async () => {
   } catch {
     acctMsg('Your friend code: ' + code, false);
   }
+};
+// ---- Friend invites (Dec 10, 2026) ----
+// One personal link, three player-chosen routes, nothing automatic:
+// the device share sheet where it exists (Messenger / Facebook / texts
+// / anything), Facebook's Share Dialog, and copy. Copy is also the
+// fallback everywhere the share sheet is absent or fails — including
+// the Android WebView, which has no navigator.share and gets no new
+// native plugin for this. Cancelling the share sheet is not an error
+// and says nothing.
+async function copyInviteLink(link, copiedMsg = 'Invite link copied') {
+  try {
+    await navigator.clipboard.writeText(link);
+    toast(copiedMsg);
+    return true;
+  } catch {
+    acctMsg('Your invite link: ' + link, false);
+    return false;
+  }
+}
+$('btn-invite-friends').onclick = async () => {
+  const link = Leaderboards.inviteLink();
+  if (!link) { toast('Sign in to invite friends'); return; }
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: 'Clearbloom',
+        text: 'Play Clearbloom with me — drag bright blocks, fill rows, earn gold stars.',
+        url: link,
+      });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return; // the player closed the sheet
+      await copyInviteLink(link, "Sharing didn't open — invite link copied instead");
+      return;
+    }
+  }
+  await copyInviteLink(link, 'Invite link copied — send it to a friend');
+};
+$('btn-invite-facebook').onclick = () => {
+  const link = Leaderboards.inviteLink();
+  if (!link) { toast('Sign in to invite friends'); return; }
+  // User tap only, plain dialog URL — no Facebook SDK or tracker ever
+  // loads in the game. No 'noopener' feature string: it makes
+  // window.open return null even when the popup opened, which would
+  // read as blocked. Sever the opener by hand instead, and if the
+  // popup really is blocked, point at the copy route.
+  const win = window.open(facebookShareDialogURL(link), '_blank', 'width=600,height=540');
+  if (win) { try { win.opener = null; } catch {} }
+  else toast('Facebook was blocked — copy the invite link instead');
+};
+$('btn-acct-copy-invite').onclick = async () => {
+  const link = Leaderboards.inviteLink();
+  if (!link) { toast('Sign in to invite friends'); return; }
+  await copyInviteLink(link);
 };
 $('set-hide-global').onchange = async (e) => {
   const hide = e.target.checked;
@@ -1898,7 +2005,7 @@ function renderFriendList(el) {
   if (!target) return;
   const friends = Leaderboards.friends();
   target.innerHTML = friends.length
-    ? friends.map((f) => `<div class="friend-row"><span class="friend-avatar">${escapeHtml(initialOf(f.displayName))}</span><span class="board-name">${escapeHtml(f.displayName)}</span><span class="friend-h2h" data-h2h="${escapeHtml(f.uid)}" title="Head-to-head record"></span><span class="friend-code-sm">${escapeHtml(f.code)}</span><button class="btn ghost sm friend-challenge" data-uid="${escapeHtml(f.uid)}" data-name="${escapeHtml(f.displayName)}">Challenge</button><button class="friend-remove" data-uid="${escapeHtml(f.uid)}" aria-label="Remove ${escapeHtml(f.displayName)}">✕</button></div>`).join('')
+    ? friends.map((f) => `<div class="friend-row">${avatarHTML(f.displayName, f.photoURL)}<span class="board-name">${escapeHtml(f.displayName)}</span><span class="friend-h2h" data-h2h="${escapeHtml(f.uid)}" title="Head-to-head record"></span><span class="friend-code-sm">${escapeHtml(f.code)}</span><button class="btn ghost sm friend-challenge" data-uid="${escapeHtml(f.uid)}" data-name="${escapeHtml(f.displayName)}">Challenge</button><button class="friend-remove" data-uid="${escapeHtml(f.uid)}" aria-label="Remove ${escapeHtml(f.displayName)}">✕</button></div>`).join('')
     : '';
 }
 // Head-to-head records for every friend, filled into the [data-h2h]
@@ -1932,9 +2039,9 @@ function friendRequestRowHTML(r, dir) {
   const code = escapeHtml(r.code || '');
   const left = escapeHtml(requestTimeLeftText(r));
   if (dir === 'incoming') {
-    return `<div class="friend-row"><span class="friend-avatar">${escapeHtml(initialOf(r.fromName))}</span><span class="board-name">${name} <span class="small">wants to be friends · ${left}</span></span><button class="btn ghost sm" data-req-accept="${escapeHtml(r.id)}" data-req-name="${name}">Accept</button><button class="btn ghost sm" data-req-decline="${escapeHtml(r.id)}" data-req-name="${name}">Decline</button></div>`;
+    return `<div class="friend-row">${avatarHTML(r.fromName, r.fromPhotoURL)}<span class="board-name">${name} <span class="small">wants to be friends · ${left}</span></span><button class="btn ghost sm" data-req-accept="${escapeHtml(r.id)}" data-req-name="${name}">Accept</button><button class="btn ghost sm" data-req-decline="${escapeHtml(r.id)}" data-req-name="${name}">Decline</button></div>`;
   }
-  return `<div class="friend-row"><span class="friend-avatar">${escapeHtml(initialOf(r.toName))}</span><span class="board-name">${name} <span class="small">request sent · ${left}</span></span><button class="btn ghost sm" data-req-cancel="${escapeHtml(r.id)}" data-req-name="${name}">Cancel</button></div>`;
+  return `<div class="friend-row">${avatarHTML(r.toName, r.toPhotoURL)}<span class="board-name">${name} <span class="small">request sent · ${left}</span></span><button class="btn ghost sm" data-req-cancel="${escapeHtml(r.id)}" data-req-name="${name}">Cancel</button></div>`;
 }
 async function renderFriendRequests() {
   const targets = [$('acct-friend-requests'), $('friend-requests')].filter(Boolean);
@@ -2062,9 +2169,9 @@ function hideFriendPreview(el) {
 }
 function renderFriendPreview(el, found, ctx) {
   if (!el) return;
-  el.innerHTML = `<div class="friend-preview-inner"><span class="friend-avatar">${escapeHtml(initialOf(found.name))}</span><span class="friend-preview-name">${escapeHtml(found.name)}</span><span class="friend-code-sm">${escapeHtml(found.code)}</span><button class="btn ghost sm" data-preview-send="1">Send request</button><button class="btn ghost sm" data-preview-cancel="1">Cancel</button></div>`;
+  el.innerHTML = `<div class="friend-preview-inner">${avatarHTML(found.name, found.photoURL)}<span class="friend-preview-name">${escapeHtml(found.name)}</span><span class="friend-code-sm">${escapeHtml(found.code)}</span><button class="btn ghost sm" data-preview-send="1">Send request</button><button class="btn ghost sm" data-preview-cancel="1">Cancel</button></div>`;
   el.classList.remove('hidden');
-  friendPreview = { uid: found.uid, code: found.code, name: found.name, ...ctx };
+  friendPreview = { uid: found.uid, code: found.code, name: found.name, photoURL: safeSharedPhotoURL(found.photoURL), ...ctx };
   const sendBtn = el.querySelector('[data-preview-send]');
   if (sendBtn) sendBtn.onclick = () => sendFriendPreviewRequest();
   const cancelBtn = el.querySelector('[data-preview-cancel]');
@@ -2073,7 +2180,7 @@ function renderFriendPreview(el, found, ctx) {
 async function sendFriendPreviewRequest() {
   const p = friendPreview;
   if (!p) return;
-  const res = await FriendRequests.sendRequest({ toUid: p.uid, toName: p.name, code: p.code });
+  const res = await FriendRequests.sendRequest({ toUid: p.uid, toName: p.name, code: p.code, toPhotoURL: p.photoURL });
   if (res.ok) {
     if (p.input) p.input.value = '';
     hideFriendPreview(p.previewEl);
@@ -2751,10 +2858,11 @@ if (new URLSearchParams(location.search).has('test')) {
   // setCharges for the dock) — sets the local profile to a signed-in
   // identity and refreshes the UI. Screenshots + the signed-in UI test
   // use it; it never touches Firebase and nothing leaves the device.
-  window.__gb.setAccountPreview = (provider) => {
+  window.__gb.setAccountPreview = (provider, photoURL = '') => {
     if (!Accounts.profile) return null;
     Accounts.profile.provider = provider || 'anonymous';
     Accounts.profile.cloudUid = 'preview-' + (provider || 'anonymous');
+    Accounts._sessionPhotoURL = safeSessionPhotoURL(photoURL);
     Accounts.saveProfile();
     refreshAccountUI();
     return Accounts.debugState();
@@ -2767,6 +2875,7 @@ if (new URLSearchParams(location.search).has('test')) {
   window.__gb.findByCode = (c) => Leaderboards.findByCode(c);
   window.__gb.friendsList = () => Leaderboards.friends();
   window.__gb.inviteLink = () => Leaderboards.inviteLink();
+  window.__gb.facebookShareDialogURL = (href, redirectUri) => facebookShareDialogURL(href, redirectUri);
   window.__gb.checkInviteLink = () => checkInviteLink();
   window.__gb.rulesText = () => [...RULES_TEXT];
   // Friend requests (replication build, Nov 15): send / accept / decline /
@@ -2777,6 +2886,8 @@ if (new URLSearchParams(location.search).has('test')) {
   window.__gb.cancelFriendRequest = (id) => FriendRequests.cancelRequest(id);
   window.__gb.fetchFriendRequests = () => FriendRequests.fetchRequests();
   window.__gb.hasPendingFriendRequest = (uid) => FriendRequests.hasPendingWith(uid);
+  window.__gb.friendRequestRowHTML = (r, dir) => friendRequestRowHTML(r, dir);
+  window.__gb.renderFriendPreviewForTest = (found) => renderFriendPreview($('acct-friend-preview'), found, { input: $('acct-friend-code-input'), msg: $('acct-friend-add-msg'), previewEl: $('acct-friend-preview') });
   window.__gb.headToHeadAgainst = (uid) => Challenges.headToHeadAgainst(uid);
   window.__gb.showBoards = (b, s) => openBoards(b || 'daily', s || 'global');
   window.__gb.boardState = () => ({ board: boardTab, scope: boardScope });

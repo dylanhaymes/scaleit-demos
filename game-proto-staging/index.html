@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#ffe9b8">
 <meta name="description" content="Clearbloom: drag bright blocks onto the 8x8 tray, clear rows and columns, chain combos, earn gold stars.">
+<!-- Link previews for player-shared invite links. Deliberately NO og:url:
+     a canonical URL without the query would let Facebook canonicalize the
+     personal invite (?friend=&code=&name=) down to the bare game and
+     strip who invited the recipient. Without it, the shared href itself
+     is the object, so the invite parameters survive. -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Clearbloom">
+<meta property="og:description" content="Drag bright blocks. Fill rows. Earn gold stars. A fair 8x8 block puzzle you can play right in your browser.">
+<meta property="og:image" content="https://clearbloom-game.web.app/icons/icon-512.png">
+<meta property="fb:app_id" content="30785488027704525">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Clearbloom</title>
@@ -103,7 +113,7 @@
   <div class="panel">
     <div id="ov-stars"><span><img alt="" data-icon="star"></span><span><img alt="" data-icon="star"></span><span><img alt="" data-icon="star"></span></div>
     <h2>Game over</h2>
-    <p id="ov-why" class="small"></p>
+    <p id="ov-why" class="reason-badge" role="status"></p>
     <div id="ov-date" class="small hidden"></div>
     <div id="ov-new" class="best-badge hidden"><img alt="" data-icon="star"><span>NEW BEST</span></div>
     <div class="final"><span class="label">SCORE</span><span id="ov-score">0</span></div>
@@ -231,8 +241,13 @@
 <!-- Friends — account & sign-in (Update 3). Guests play everything except social;
      sign-in is optional and never required to play. -->
 <div id="account" class="overlay">
-  <div class="panel scroll">
-    <h2>Friends</h2>
+  <div class="panel friends-panel">
+    <div class="friends-header">
+      <span id="acct-own-avatar" class="friend-avatar own-avatar hidden" aria-hidden="true">?</span>
+      <h2>Friends</h2>
+      <button id="btn-acct-x" class="panel-x" type="button" aria-label="Close Friends">×</button>
+    </div>
+    <div id="acct-scroll" class="friends-scroll">
     <div id="acct-signin">
       <p id="acct-signed-in" class="small hidden"></p>
       <button id="btn-sign-google" class="btn ghost">Sign in with Google</button>
@@ -263,6 +278,19 @@
       <button id="btn-copy-code" class="btn ghost sm">Copy</button>
     </div>
     <p class="small">Share it and friends can find you — no Facebook needed.</p>
+    <!-- Friend invites (Dec 10, 2026). Signed-in only: a guest has no
+         personal link to send. There is no Facebook friend picker —
+         Meta gives an external web game no non-player picker and no
+         friend list — so the player sends their own link and picks who
+         gets it: the device share sheet first, then Facebook's Share
+         Dialog, then copy. -->
+    <div id="acct-invite" class="hidden">
+      <span class="acct-label">Invite friends</span>
+      <p class="small" id="acct-invite-note">Send your personal link and you pick who gets it. They can play on the web right away, then sign in and add you.</p>
+      <button id="btn-invite-friends" class="btn">Invite friends</button>
+      <button id="btn-invite-facebook" class="btn ghost">Share on Facebook</button>
+      <button id="btn-acct-copy-invite" class="btn ghost">Copy invite link</button>
+    </div>
     <span class="acct-label">Add a friend</span>
     <p class="small">Enter a friend's code — you'll see who it is, then send a friend request.</p>
     <div class="acct-name-row">
@@ -277,6 +305,7 @@
     <p class="small" id="hide-global-note">This applies to scores you've already posted on the daily and weekly boards, not just new ones — and turning it off makes those posted scores visible again. You can always see your own scores.</p>
     <p class="small">Signing in saves your progress to your account so it follows you to a new device. Guests keep everything on this device only.</p>
     <button id="btn-acct-close" class="btn big">Done</button>
+    </div>
   </div>
 </div>
 
@@ -292,7 +321,7 @@
     <button id="btn-tut-again" class="btn ghost">Show tutorial again</button>
     <button id="btn-rules" class="btn ghost">How the game works</button>
     <button id="btn-set-account" class="btn ghost">Friends</button>
-    <p class="privacy">Privacy: Clearbloom stores your display name, friend code, scores and progress so leaderboards and friends work. Nothing else is collected, nothing is sold, and no ads use your data. Signing out keeps everything on this device. Deleting your account deletes your profile, scores, and friend requests from the server and clears your progress on this device; challenges are scrubbed (your name and scores removed), not deleted. See the full privacy policy for details.</p>
+    <p class="privacy">Privacy: Clearbloom stores your display name, friend code, a safe Google profile-photo link when available, scores and progress so leaderboards and friends work. Nothing else is collected, nothing is sold, and no ads use your data. Signing out keeps everything on this device. Deleting your account deletes your profile, scores, and friend requests from the server and clears your progress on this device; challenges are scrubbed (your name and scores removed), not deleted. See the full privacy policy for details.</p>
     <p class="privacy-link"><a href="privacy.html" target="_blank" rel="noopener">Read the full privacy policy</a></p>
     <button id="btn-delete-account" class="btn danger">Delete account…</button>
     <button id="btn-set-close" class="btn big">Done</button>

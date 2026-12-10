@@ -23,7 +23,7 @@
 // Fairness: this module only moves friend requests. It never touches
 // difficulty, pieces, timer or scoring, and nothing in it is imported
 // by difficulty.js.
-import { Accounts, COLLECTIONS } from './accounts.js';
+import { Accounts, COLLECTIONS, safeSharedPhotoURL } from './accounts.js';
 import { Leaderboards } from './leaderboards.js';
 
 export const FRIEND_REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -75,7 +75,7 @@ export const FriendRequests = {
       const now = Date.now();
       const read = (snap) => {
         const list = [];
-        snap.forEach((d) => { const v = d.data() || {}; list.push({ id: d.id, ...v, status: requestStatus(v, now) }); });
+        snap.forEach((d) => { const v = d.data() || {}; list.push({ id: d.id, ...v, fromPhotoURL: safeSharedPhotoURL(v.fromPhotoURL), toPhotoURL: safeSharedPhotoURL(v.toPhotoURL), status: requestStatus(v, now) }); });
         return list;
       };
       const incoming = read(inc).sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
@@ -87,7 +87,7 @@ export const FriendRequests = {
         if (r.status !== 'accepted') continue;
         const friends = Leaderboards.friends();
         if (!friends.some((f) => f.uid === r.toUid)) {
-          Leaderboards.addFriend({ uid: r.toUid, code: r.code, displayName: r.toName });
+          Leaderboards.addFriend({ uid: r.toUid, code: r.code, displayName: r.toName, photoURL: r.toPhotoURL });
           synced++;
         }
       }
@@ -112,7 +112,7 @@ export const FriendRequests = {
       let found = null;
       snap.forEach((d) => {
         const v = d.data() || {};
-        if (v.toUid === uid && requestStatus(v, now) === 'pending') found = { id: d.id, ...v, status: 'pending' };
+        if (v.toUid === uid && requestStatus(v, now) === 'pending') found = { id: d.id, ...v, fromPhotoURL: safeSharedPhotoURL(v.fromPhotoURL), toPhotoURL: safeSharedPhotoURL(v.toPhotoURL), status: 'pending' };
       });
       return { ok: true, pending: !!found, request: found };
     } catch (e) {
@@ -125,7 +125,7 @@ export const FriendRequests = {
   // too (the UI pre-checks them, but the send must not depend on that):
   // signed in, not yourself, not already friends, no live request
   // already out to them. Returns { ok, id } or { ok: false, reason }.
-  async sendRequest({ toUid, toName, code }) {
+  async sendRequest({ toUid, toName, code, toPhotoURL }) {
     if (!Accounts.signedIn || !Accounts.uid) return { ok: false, reason: 'guest' };
     if (!toUid || typeof toUid !== 'string' || !toName) return { ok: false, reason: 'bad-request' };
     if (toUid === Accounts.uid) return { ok: false, reason: 'self-request' };
@@ -143,6 +143,8 @@ export const FriendRequests = {
         toUid,
         toName,
         code,
+        fromPhotoURL: Accounts.sharedPhotoURL || null,
+        toPhotoURL: safeSharedPhotoURL(toPhotoURL) || null,
         status: 'pending',
         createdAt: now,
         expiresAt: now + FRIEND_REQUEST_TTL_MS,
@@ -173,7 +175,7 @@ export const FriendRequests = {
       if (requestStatus(req) === 'expired') return { ok: false, reason: 'expired' };
       if (req.status !== 'pending') return { ok: false, reason: 'already-answered' };
       await ref.set({ status: 'accepted' }, { merge: true });
-      const added = Leaderboards.addFriend({ uid: req.fromUid, code: req.code, displayName: req.fromName });
+      const added = Leaderboards.addFriend({ uid: req.fromUid, code: req.code, displayName: req.fromName, photoURL: safeSharedPhotoURL(req.fromPhotoURL) });
       return { ok: true, name: added.ok ? added.name : (req.fromName || 'Friend') };
     } catch (e) {
       if (e && e.code === 'permission-denied') return { ok: false, reason: 'rules-not-deployed' };

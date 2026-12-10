@@ -128,6 +128,11 @@ h2{margin:0 0 10px;font-size:28px;font-family:var(--display);font-weight:800;col
 .btn.daily small{display:block;font-size:14px;font-weight:700;opacity:.75}
 .btn.daily img{width:20px;height:20px;vertical-align:-4px}
 .small{font-size:13px;color:var(--muted)}
+/* Game-over reason (Dylan, Dec 10, 2026): words first, never tiny muted
+   copy or colour alone. Dark plum pill is visually separate from the gold
+   NEW BEST medallion; CSS uppercase preserves exact semantic text. */
+.reason-badge{width:fit-content;max-width:100%;margin:2px auto 9px;padding:7px 18px 8px;border:3px solid #1a1440;border-radius:999px;background:linear-gradient(180deg,#5b2a86,#321653);color:#fff;font-family:var(--display);font-size:24px;font-weight:800;line-height:1.05;letter-spacing:.035em;text-transform:uppercase;white-space:nowrap;box-shadow:0 4px 0 #1a1440,0 9px 20px rgba(50,22,83,.35),inset 0 2px 0 rgba(255,255,255,.35)}
+.reason-badge:empty{display:none}
 .final{display:flex;flex-direction:column;margin:10px 0}
 #ov-new{margin-bottom:8px} /* badge clearance: at bestpop's 1.14 scale peak + its
   drop shadow, the badge used to wash over the SCORE label below it (Dylan's
@@ -388,8 +393,19 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
 .btn.danger{background:linear-gradient(180deg,#ffb3b3,#ff6b6b 55%,#e04848);color:#fff;box-shadow:0 6px 0 #b02e2e,0 10px 20px rgba(0,0,0,.25),inset 0 2px 0 rgba(255,255,255,.6)}
 .btn.danger:active{box-shadow:0 2px 0 #b02e2e,0 4px 10px rgba(0,0,0,.25),inset 0 2px 0 rgba(255,255,255,.6)}
 .btn.armed-danger{background:linear-gradient(180deg,#ff8a8a,#d92b2b 55%,#a81f1f);color:#fff;box-shadow:0 6px 0 #7c1616,0 10px 20px rgba(0,0,0,.25),inset 0 2px 0 rgba(255,255,255,.6)}
-/* Account panel internals. */
+/* Account panel internals. Friends is deliberately scoped: the overlay
+   never scrolls, the rounded card clips its contents, and only the body
+   under the fixed header scrolls. Other tall overlays keep .panel.scroll. */
+#account{overflow:hidden}
 #account .panel{text-align:left}
+#account .friends-panel{display:flex;flex-direction:column;max-height:min(88vh,calc(100dvh - 40px));overflow:hidden;padding:0}
+#account .friends-panel::before{display:none}
+.friends-header{position:relative;flex:none;display:flex;align-items:center;justify-content:center;min-height:68px;padding:14px 64px 8px}
+.friends-header h2{margin:0}
+.friends-header .own-avatar{position:absolute;left:20px;width:40px;height:40px;font-size:19px}
+.panel-x{position:absolute;top:12px;right:14px;width:44px;height:44px;border:2px solid #f5c86b;border-radius:50%;background:#fff7df;color:#7a3c00;font-family:var(--display);font-size:30px;font-weight:800;line-height:1;cursor:pointer;box-shadow:0 3px 0 #d9a441}
+.panel-x:active{transform:translateY(2px);box-shadow:0 1px 0 #d9a441}
+.friends-scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 22px 26px;scrollbar-gutter:stable}
 #account h2{text-align:center}
 #acct-msg{min-height:16px;margin:0 0 6px;text-align:center}
 #acct-msg.error{color:#c22;font-weight:700}
@@ -436,7 +452,7 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
 .friend-list{margin-top:8px}
 .friend-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:2px solid #f5c86b;border-radius:14px;padding:8px 12px;margin-bottom:6px}
 .friend-row .board-name{flex:1 1 72px;min-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.friend-avatar{display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:50%;background:#ffd21f;color:#7a3c00;font-family:var(--display);font-weight:800;font-size:15px}
+.friend-avatar{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:50%;background:#ffd21f;color:#7a3c00;font-family:var(--display);font-weight:800;font-size:15px}
 .friend-h2h{font-family:var(--display);font-weight:800;font-size:13px;color:#b97e0e;white-space:nowrap}
 .friend-code-sm{font-family:var(--display);font-weight:800;font-size:14px;letter-spacing:.12em;color:#7a3c00}
 .friend-remove{background:none;border:none;font-size:18px;font-weight:800;color:#c22;cursor:pointer;padding:2px 6px;line-height:1}
@@ -450,7 +466,8 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
    in; an explicit Sign in button when signed out. A greyed-out button
    alone is never the only sign-in state. */
 .acct-chip{display:flex;align-items:center;gap:6px;flex:none}
-.acct-chip-initial{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#2f8cff;color:#fff;font-family:var(--display);font-weight:800;font-size:15px}
+.acct-chip-initial{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#2f8cff;color:#fff;font-family:var(--display);font-weight:800;font-size:15px}
+.avatar-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 #acct-chip-name{font-family:var(--display);font-weight:800;font-size:14px;color:#7a3c00;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ---- Store (Update 3, batch 4) ---- */
