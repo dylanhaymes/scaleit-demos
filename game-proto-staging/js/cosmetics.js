@@ -178,7 +178,7 @@ export function loadCosmetics() {
     const selected = packBySlug(d.selected) ? d.selected : DEFAULT_PACK;
     const favorites = Array.isArray(d.favorites) ? d.favorites.filter((s) => packBySlug(s)) : [];
     const owned = Array.isArray(d.owned) ? d.owned.filter((s) => s === 'supporter' || packBySlug(s)) : [];
-    return { selected, favorites, owned };
+    return { selected, favorites, owned, linesBySkin: d.linesBySkin || {} };
   } catch { return { selected: DEFAULT_PACK, favorites: [], owned: [] }; }
 }
 function saveCosmetics(state) {
@@ -214,7 +214,29 @@ export function recolorHex(hex, fromPal, toPal) {
 }
 
 // Full unlock context from local state (single call site for the UI).
-export function unlockContext(xp) {
-  const st = loadCosmetics();
+export function unlockContext(xp, st = loadCosmetics()) {
   return { playerLevel: playerLevelFor(xp || 0), missionStars: missionStars(), owned: st.owned };
+}
+
+
+// Local cosmetic badges only. No XP, random draws or gameplay effects.
+const goals = [5, 25, 100];
+export function masteryFor(state, slug) {
+  const count = state.linesBySkin?.[slug];
+  const lines = Number.isSafeInteger(count) && count > 0 ? count : 0;
+  const rank = goals.filter(goal => lines >= goal).length;
+  return { lines, rank, next: goals[rank], title: ['Seed', 'Sprout', 'Bud', 'Full bloom'][rank] };
+}
+
+export function recordSkinLines(lines) {
+  if (!Number.isSafeInteger(lines) || lines <= 0) return;
+  try {
+    // Preserve other fields and leave unreadable saves untouched.
+    const state = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}');
+    const slug = state.selected ?? DEFAULT_PACK;
+    if (!packBySlug(slug)) return;
+    const before = masteryFor(state, slug);
+    state.linesBySkin = { ...state.linesBySkin, [slug]: before.lines + lines };
+    saveCosmetics(state);
+  } catch { /* Optional storage must never interrupt a placement. */ }
 }

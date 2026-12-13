@@ -1,5 +1,5 @@
-/* Clearbloom — premium classroom theme (Design Update 5).
-   Bright, saturated crayon colours on warm paper. Chunky display type
+/* Clearbloom — garden enamel theme.
+   Mint, plum and apricot on ivory. Chunky display type
    (Baloo 2) + clean rounded body (Fredoka), free Google Fonts, system
    fallbacks if offline. Glossy 3D pills, chunky press-down buttons, rich
    ribbon cards. Reduced motion respected (see the end of this file). */
@@ -264,11 +264,11 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
 /* ---- Board glow: warm frame shimmer behind the canvas ---- */
 #board-glow{position:absolute;border-radius:26px;pointer-events:none;z-index:0;
   background:linear-gradient(135deg,rgba(255,138,30,.4),rgba(255,210,31,.35) 35%,rgba(255,93,162,.4) 65%,rgba(47,140,255,.4));
-  background-size:220% 220%;animation:glowdrift 14s ease-in-out infinite;
+  background-size:220% 220%;animation:none;
   box-shadow:0 0 24px rgba(255,180,40,.35),0 0 48px rgba(255,93,162,.2);opacity:.7;transition:box-shadow .3s,opacity .3s}
 @keyframes glowdrift{0%,100%{background-position:0% 0%}50%{background-position:100% 100%}}
 #board-glow.bloom{opacity:1;box-shadow:0 0 34px rgba(255,210,31,.7),0 0 70px rgba(255,93,162,.5)}
-#board-glow.shimmer{animation:glowdrift 14s ease-in-out infinite,shimmer 1s ease-in-out}
+#board-glow.shimmer{animation:shimmer 1s ease-in-out}
 @keyframes shimmer{0%,100%{filter:brightness(1)}50%{filter:brightness(1.4)}}
 #cv{z-index:1}
 
@@ -299,7 +299,7 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
 /* Empty slot: keep its colour, half saturation only — no grayscale, no
    opacity washout. The disc still reads as its power-up, just quieter. */
 .pu.empty{filter:saturate(.5)}
-.pu.earned{animation:pupulse 1.2s ease-in-out infinite}
+.pu.earned{animation:pupulse 1.2s ease-in-out 2}
 @keyframes pupulse{0%,100%{box-shadow:0 5px 0 #d9a441,0 8px 14px rgba(122,60,0,.25),0 0 0 0 rgba(255,210,31,.8)}50%{box-shadow:0 5px 0 #d9a441,0 8px 14px rgba(122,60,0,.25),0 0 0 10px rgba(255,210,31,0)}}
 .pu.burst{animation:puburst .5s cubic-bezier(.2,1.8,.4,1)}
 @keyframes puburst{0%{transform:scale(1)}40%{transform:scale(1.18) rotate(-3deg)}100%{transform:scale(1)}}
@@ -560,4 +560,324 @@ body.reduced-motion #countdown.pop #cd-nums,body.reduced-motion #countdown.urgen
   .title-nav{gap:6px;margin-top:8px}
   #title .title-nav .btn{padding:11px 10px}
   #player-card,#acct-card,.rank-chip{padding:5px 12px}
+}
+
+/* Skin collection */
+#skins .panel{padding:18px 14px}
+#skins .small,.badge-key{text-align:center}
+.badge-key{font-size:13px;font-weight:800;color:#155844;background:#dcf7e5;border-radius:14px;padding:8px 4px}
+#skins .skin-card{display:grid;grid-template-columns:66px 1fr 44px;gap:8px;padding:12px 6px 12px 10px;align-items:start;margin-bottom:10px;opacity:1}
+.skin-preview{margin-top:4px}
+.skin-badge{display:table;margin:4px 0}
+.skin-lock{display:block;color:#764211}
+.equipped-label{color:#174f99}
+.skin-fav{width:44px;height:44px;color:#745114;background:#fff3cf;border-radius:50%}
+.skin-fav.on{background:#ffda65;color:#704008}
+.skin-fav:focus-visible{outline:3px solid #1649a4}
+.mastery{font-size:13px;color:#155844;margin:7px 0;font-weight:600}
+.mastery progress{display:block;width:100%;height:10px;accent-color:#148365;margin-top:3px}
+.stage-3{background:#fce0ef;color:#812253;padding:6px;border-radius:8px}
+@media(max-width:400px){
+  #skins .skin-card{grid-template-columns:1fr 44px}
+  .skin-info{grid-row:2;grid-column:1/-1}
+  .skin-preview{align-self:center;margin:0}
+}
+
+/* Clearbloom • garden enamel */
+:root{
+  --ink:#342240;--ink-soft:#594356;--muted:#60485b;--accent:#a12759;
+  --pine:#18594c;--edge:#e8c8bc;--card:#fffefd;--leaf:#a3e6c5;
+  --round:20px;--gap:12px;--lift:inset 0 2px 1px white,0 3px 0 var(--edge),0 7px 12px #683b5014;
+  --garden:radial-gradient(ellipse at 80% 15%,#fff4d3,transparent 55%),linear-gradient(155deg,#c2efdd,#fff0d8 58%,#f8c9c4);
+}
+html,body,#title{background:var(--garden)}
+body{font-size:17px;line-height:1.32}
+:focus-visible{outline:3px solid #4433a0!important;outline-offset:2px}
+.overlay{
+  background:#33203e82;backdrop-filter:none;
+  padding:max(12px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))
+}
+.overlay:not(#title){overflow:hidden}
+.overlay .panel,#skins .panel,#account .friends-panel{
+  background:linear-gradient(#fffdf7,#fff3e9);width:min(454px,100%);padding:0;
+  max-height:100%;display:flex;flex-direction:column;overflow:hidden;
+  border:3px solid #fff;border-radius:30px;box-shadow:0 6px #d6a998,0 16px 40px #47233838;
+  animation:arrive .26s cubic-bezier(.17,.92,.36,1.12)
+}
+@keyframes arrive{from{opacity:.35;transform:translateY(14px) scale(.96)}}
+.panel::before{display:none}
+.sheet-head{
+  position:relative;flex:none;display:grid;place-items:center;padding:10px 60px;min-height:68px;
+  background:radial-gradient(ellipse at top,#fffdf3,transparent 76%),linear-gradient(115deg,#c0ecd9,#ffe1bf);
+  border-bottom:1px solid #e7cabc
+}
+.sheet-head h2{color:var(--ink);font-size:clamp(24px,6vw,28px);text-align:center;line-height:1.04;margin:0;text-wrap:balance}
+.sheet-body{min-height:0;padding:12px 16px 22px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-gutter:auto}
+.sheet-body p{margin:7px 0 10px}
+.panel :is(.small,.privacy,.privacy-link,.skin-note,.skin-lock,.mastery,.mission-count,.store-blurb,.badge-key,.toggle small,.friend-h2h){font-size:16px;line-height:1.35;color:var(--muted)}
+.panel :is(.store-test,.skin-badge,.board-you){font-size:14px;background:#653857;color:white;white-space:normal}
+.panel :is(.btn,.btn.sm,.btn.big),#title .title-nav .btn{
+  padding:9px 10px;min-height:46px;line-height:1.14;margin-top:10px;
+  max-width:100%;white-space:normal;overflow-wrap:normal;word-break:normal;text-wrap:balance
+}
+.panel .btn.big{padding:12px 8px}
+.panel .btn,.panel-x,.icon-btn,#ad-close{
+  --top:#b0f7cf;--base:#66d6ad;--foot:#34856c;
+  color:#123e38;border:1px solid #ffffffbb;border-radius:18px;
+  background:linear-gradient(var(--top),var(--base));
+  box-shadow:inset 0 3px 1px #ffffffaa,inset 0 -3px 5px #67294a12,0 4px var(--foot),0 8px 10px #47193118;
+  transition:transform .12s
+}
+.panel .btn.ghost,.icon-btn,.panel-x,#ad-close{--top:white;--base:#ffe2cf;--foot:#cc9988;color:var(--ink)}
+.panel .btn.daily,#title #btn-missions{--top:#fff4bf;--base:#ffcd75;--foot:#bc793b;color:#593720}
+.panel .btn.daily small{opacity:1;font-size:16px}
+.panel .btn:is(.danger,.armed-danger){--top:#a82b53;--base:#821637;--foot:#57112f;color:white}
+.panel .btn.armed-danger{--top:#802039;--base:#59152e}
+.panel .btn:active,.panel-x:active,.icon-btn:active{transform:translateY(3px);box-shadow:inset 0 2px 5px #54143029,0 1px var(--foot)}
+.panel .panel-x,.icon-btn{
+  width:46px;height:46px;display:grid;place-items:center;padding:0;
+  border-radius:50%;line-height:1;cursor:pointer
+}
+.panel .panel-x{font:700 32px/1 system-ui;top:9px;right:10px}
+.panel-x::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent,#ffffff16);border-radius:inherit}
+.panel .btn:disabled,#ad-close:disabled{opacity:1;filter:none;background:#ede5e4;color:#685461;--foot:#b4a7aa}
+#title{background:radial-gradient(ellipse 58% 23% at 0 100%,#85c9a9,transparent 99%),radial-gradient(ellipse 56% 25% at 100% 98%,#edaeb1,transparent 99%),var(--garden)}
+#title .panel{display:block;flex:none;overflow:visible;max-height:none;padding:10px 14px 16px;background:linear-gradient(#fffdf9,#fff1e1);margin:auto}
+.mast{position:relative;height:76px}
+#title #btn-sound{right:0;top:0}
+#title .logo{width:min(280px,100%);filter:brightness(.8) drop-shadow(0 4px 5px #cd7db239)}
+#title .tag{font-size:16px;margin:2px auto;text-wrap:balance}
+#title #btn-play{font-size:27px}
+#title #btn-daily{margin-bottom:12px}
+#title .title-nav{display:grid;grid-template-columns:1.2fr 1fr;gap:10px;margin-top:12px}
+#title .title-nav .btn{margin:0;padding:8px 2px}
+#title :is(#player-card,#acct-card,.rank-chip),.panel :is(section,.friend-row,.board-row,.store-product,.stat-row,.mission-row,.skin-card,.friend-preview,.toggle),#rules-list p{
+  background:var(--card);border:1px solid var(--edge);border-radius:var(--round);
+  box-shadow:var(--lift);padding:var(--gap);margin:0 0 var(--gap)
+}
+#title :is(#player-card,#acct-card,.rank-chip){padding:8px 12px}
+#title #acct-card .btn{margin:0}
+#title :is(#player-level-label,#acct-name,#rank-chip-main),.panel .acct-label,.panel .missions-stars{font-size:18px;color:var(--pine)}
+#title #acct-name,#acct-chip-name,.panel .board-name,.panel .friend-preview-name{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+#title .rank-text,.panel .store-info{overflow-wrap:anywhere}
+#title #btn-missions{margin:10px 0}
+#title .small{font-size:15px}
+#account .sheet-body{background:#fff4e7}
+#account section h3{font:800 23px/1.2 var(--display);color:#7b3056;margin:0 0 8px}
+#account section:nth-of-type(2),.panel :is(.mission-row.done,.board-row.own),#skins .skin-card.equipped{background:#ecfff6;border-color:#70b59d}
+#account .request-label,.panel p:empty{display:none}
+#account .friend-list,.panel .friend-list{font-size:16px;color:var(--muted)}
+.panel .friend-row,.panel .friend-preview-inner{gap:8px}
+.friend-row .board-name{flex:1 1 calc(100% - 52px);font-size:17px}
+.friend-row .small{display:block}
+.friend-row .btn.sm,.acct-name-row .btn.sm,.acct-row .btn.sm,.board-tabs .btn.sm{margin:0;flex:1 1 auto}
+.panel .friend-remove{min-width:46px;min-height:46px;border-radius:16px;background:#ffe7e9;color:#912144}
+.friend-avatar,.acct-chip-initial{width:40px;height:40px;background:linear-gradient(#eedafb,#cfb7ff);color:#4d2861;font-size:20px}
+.panel .acct-name-row,.panel .acct-row,.panel .board-tabs,.panel .store-product{flex-wrap:wrap;gap:10px;margin:10px 0 14px}
+.panel .acct-name-row input{flex-basis:124px!important}
+.panel input:not([type=checkbox]){min-height:48px;border:2px solid #ae889c!important;border-radius:14px}
+.panel input::placeholder{color:#72596c}
+#acct-email .acct-name-row .btn{flex-basis:160px}
+.panel .toggle{gap:8px;min-height:54px}
+.toggle input{background:#776675}
+.toggle input:checked,.panel .board-tabs .btn.on{background:var(--pine);color:white;--foot:#0d403a}
+.store-info{flex-basis:100%}
+.panel .store-product .btn{flex:1;margin:0}
+#skins .skin-card{box-shadow:var(--lift);border-radius:var(--round);padding:12px;grid-template-columns:66px minmax(0,1fr) 44px}
+#skins .skin-badge{display:block;width:fit-content;max-width:100%}
+.panel .skin-name,.panel .store-name,.panel .stat-value,.panel .mission-label{font-size:18px}
+.panel .board-rank,.panel .board-score{color:#713754}
+.panel .board-row{gap:6px;padding:10px 7px}
+.board-name{min-width:0}
+.panel .board-score,.panel .stat-value{flex:0 1 auto;min-width:0}
+.panel .mission-star.on,.panel .skin-fav.on{color:#814514}
+#over .sheet-body,#pu-first .sheet-body,#invite .sheet-body{text-align:center}
+#over p:not(.reason-badge){margin:6px 0}
+#over .final{margin:5px 0}
+#over .reason-badge{white-space:normal;margin-inline:auto}
+#ov-score img,#score img,#best img{min-width:0;object-fit:contain}
+#ov-score{max-width:100%}
+#ad .ad-box{max-height:100%;background:linear-gradient(150deg,#493654,#262032);border:2px solid #977999;padding:14px;text-align:center}
+.ad-tag,.ad-note{font-size:16px}
+#ad-close{position:absolute;right:12px;top:10px;margin:0;min-height:46px;padding:8px 14px}
+#ad-close:enabled::after{content:" ×"}
+#tut-caption{border-color:var(--edge);border-radius:22px;width:min(360px,calc(100% - 78px));left:10px;translate:0;font-size:15px;gap:5px;padding:6px 8px}
+#tut-caption b{color:#9d2353}
+#tut-skip{min-height:44px;font-size:15px;padding:6px}
+#toast{font-size:16px;text-align:center;width:max-content;max-width:min(92vw,410px);overflow-wrap:anywhere;background:#39283f;border-radius:18px;bottom:auto;top:var(--dock-center,75%)}
+body:has(.overlay.show) #toast{top:auto;bottom:max(10px,env(safe-area-inset-bottom))}
+body:has(.overlay.show) > :is(#banner,#edge-flash,#fly-layer){visibility:hidden}
+#hud{width:min(100%,570px);margin:auto auto 0;gap:6px;padding:6px 10px 0;flex:none}
+.hud-box{min-width:0;max-width:26%;padding:3px 9px;background:#fff9ee;border-radius:16px;box-shadow:var(--lift)}
+#best{max-width:100%}
+.hud-score{min-width:0;flex:1}
+#score{max-width:94%}
+.hud-actions{align-items:center;flex:none;gap:8px}
+.label,#level-label,#level-xp,#timer-label,.pu-progress,.pu-count{font-size:14px;color:#573650}
+#timer-text{-webkit-text-stroke:0;text-shadow:none;background:#fff9ebed;padding:0 7px;border-radius:12px;line-height:1.25}
+#timerbar{border-color:#936b79}
+#powerups{background:linear-gradient(#fef6e7,#fad2c7);box-shadow:var(--lift);border:1px solid white;margin-bottom:8px}
+.pu:not(.armed){background:linear-gradient(#fff,#fff0e0);border-color:#f5ceba;box-shadow:var(--lift)}
+#pu-target{height:48px}
+#pu-chip{background:#fff1ce;border:0;padding:0 4px;gap:4px;border-radius:18px;box-shadow:var(--lift)}
+#pu-hint{white-space:normal;text-align:center}
+#pu-mode button,#pu-cancel{min-height:44px;min-width:44px;padding:4px 6px;font-size:15px;white-space:nowrap}
+#pu-cancel,#pu-mode button.on{background:var(--pine);color:white;border-color:var(--pine)}
+#pu-mode{gap:4px}
+@media(max-width:410px){
+  .sheet-body{padding:10px 10px 18px}
+  #skins .skin-card{grid-template-columns:1fr 44px}
+  #skins .skin-info{grid-row:2;grid-column:1/-1}
+  #account section{padding:10px}
+  #acct-invite .btn,.panel .friend-preview .btn{padding-inline:5px}
+  #powerups{width:96%;gap:5px;padding:7px 5px}
+  .pu{padding:5px 0}
+  #hud{padding-inline:6px}
+}
+@media(max-width:360px){
+  #title .title-nav{grid-template-columns:1fr}
+  .panel .board-row{flex-wrap:wrap}
+  .panel .board-score{margin-left:auto}
+  #pu-hint{font-size:14px}
+  #pu-mode button,#pu-cancel{padding-inline:4px}
+}
+
+/* Pippa. All dimensions inside the flower are relative to its host.
+   Petals turn around one common centre. Eyes share a blink on their parent. */
+#home-bloom,#play-bloom,#result-bloom{display:block;position:relative;pointer-events:none;flex:none;width:46px;height:46px}
+#home-bloom{width:76px;height:76px;margin:auto}
+#result-bloom{position:absolute;left:9px;top:10px}
+span.bloom,.flower,.petals{display:block;position:absolute;inset:0}
+span.bloom{transform-origin:50% 85%;animation:breathe 3.6s ease-in-out infinite}
+.flower{inset:4%;transform-origin:50% 75%}
+.petals i{
+  position:absolute;left:33%;top:0;width:34%;height:50%;border-radius:55% 55% 46% 46%;
+  transform-origin:50% 100%;transform:rotate(var(--angle,0deg));
+  background:radial-gradient(ellipse at 34% 19%,white,#ffc5cd 14%,#fa859a 52%,#b4376c 89%);
+  box-shadow:inset -1px -2px 2px #96325744,0 2px 2px #85265655
+}
+.petals i:nth-child(2){--angle:45deg}.petals i:nth-child(3){--angle:90deg}.petals i:nth-child(4){--angle:135deg}
+.petals i:nth-child(5){--angle:180deg}.petals i:nth-child(6){--angle:225deg}.petals i:nth-child(7){--angle:270deg}.petals i:nth-child(8){--angle:315deg}
+.face{
+  position:absolute;inset:18%;border-radius:50%;display:flex;align-items:center;justify-content:center;gap:9%;
+  background:radial-gradient(ellipse at 18% 65%,#ff9685,transparent 16%),radial-gradient(ellipse at 82% 65%,#ff9685,transparent 16%),radial-gradient(circle at 36% 24%,#fffde1,#ffdf87 50%,#ef943e 86%);
+  box-shadow:inset 0 2px 1px #fffc,0 2px 4px #9e335995
+}
+.face i{width:14%;height:23%;border-radius:50%;background:radial-gradient(circle at 36% 28%,white 16%,#42223a 22%);animation:blink 4.7s linear infinite}
+.face b{width:22%;height:15%;border-radius:0 0 50% 50%;border-bottom:2px solid #50213a;transform:translateY(80%)}
+#app:has(#timerbar.low) #play-bloom:not([data-mood]) .face b{transform:translateY(100%) rotate(180deg)}
+#app:has(#timerbar.low) #play-bloom:not([data-mood]) .flower{rotate:-12deg}
+[data-mood] .flower{animation:hop .55s ease-out}
+[data-mood].alternate .flower{animation-name:hopAgain}
+[data-mood=place] .flower{animation-duration:.36s}
+[data-mood=comfort] .flower{rotate:12deg;animation:none}
+[data-mood=comfort] .face i{height:12%;background:none;border-bottom:2px solid #432539;animation:none}
+[data-mood]:not([data-mood=place],[data-mood=comfort]) .face b{background:#63233a;height:20%}
+:is([data-mood=combo],[data-mood=best]) .petals{animation:twirl .84s ease-out}
+:is([data-mood=power],[data-mood=saved]) .petals i{background:radial-gradient(circle at 30% 25%,white,#8bf1cf 32%,#349982)}
+[data-mood=saved] .flower{rotate:12deg}
+[data-mood]:not([data-mood=place],[data-mood=comfort]) .bloom::after{
+  content:"";position:absolute;top:0;left:3%;width:12%;height:14%;border-radius:60% 10%;
+  background:#ff7599;box-shadow:37px 4px #ee9a30,2px 35px #ff9f40,33px 37px #ed568a;
+  transform-origin:21px 21px;animation:petalBurst .9s ease-out forwards
+}
+@keyframes breathe{50%{transform:scale(.98,1.045) rotate(3deg)}}
+@keyframes blink{0%,91%,96%,100%{transform:scaleY(1)}93%{transform:scaleY(.08)}}
+@keyframes hop{18%{transform:scale(1.1,.82)}52%{transform:translateY(-12%) rotate(-9deg) scale(.95,1.08)}}
+@keyframes hopAgain{18%{transform:scale(1.1,.82)}52%{transform:translateY(-12%) rotate(9deg) scale(.95,1.08)}}
+@keyframes twirl{to{transform:rotate(135deg)}}
+@keyframes petalBurst{from{transform:scale(.55)}to{transform:scale(1.26) rotate(32deg);opacity:0}}
+body:has(.overlay.show) #app *,body:has(.overlay.show) #app *::after,
+body:has(.overlay.show:not(#title)) #title *,body:has(.overlay.show:not(#title)) #title *::after,body.away *,body.away *::before,body.away *::after{animation-play-state:paused!important}
+body.reduced-motion .bloom::after{display:none}
+#powerups{padding-block:6px 9px;margin-top:2px}
+.pu{padding-block:3px 4px}
+#hud{margin-top:0}
+#level-row{line-height:1.12}
+#timer-wrap{margin-top:2px}
+#timerbar.low{animation:none}
+#app .xp-pill>div,#title .xp-pill>div{background:linear-gradient(#86e5c1,#248664)}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .bloom::after{display:none}
+}
+.sheet-body,#title{touch-action:pan-y}
+.sheet-body input{user-select:text;-webkit-user-select:text}
+#banner-svg{width:min(400px,100vw);height:auto}
+#log{font-size:15px;overflow-wrap:anywhere}
+body.reduced-motion #score.bump{transform:none}
+/* Explicit Animation.play() can override CSS play-state. Remove covered
+   flower animations so even those instances stop, then recreate on return. */
+body:has(.overlay.show) #play-bloom *,
+body:has(.overlay.show) #play-bloom *::after,
+body.away :is(#play-bloom,#home-bloom,#result-bloom) *,
+body.away :is(#play-bloom,#home-bloom,#result-bloom) *::after{animation:none!important}
+body:has(#menu.show) .tut *,body:has(#menu.show) #banner *,body:has(#menu.show) #fly-layer *{animation-play-state:paused!important}
+#tut-caption{left:max(10px,calc(50% - 265px))}
+@media(max-width:380px){#tut-caption{width:calc(100% - 72px);line-height:1.15}}
+
+/* Keep the dock stable as progress text gives way to charge counts. */
+.pu-progress{min-height:1.1em}
+.pu-count{min-width:24px;height:24px;line-height:1}
+.panel .board-row .board-rank{color:#693354}
+.panel .friend-preview-inner{flex-wrap:wrap}
+.panel .friend-preview-name{flex:1 1 calc(100% - 52px)}
+.panel .friend-preview .btn{width:100%}
+.panel .friend-row .btn.sm{flex:1 1 96px}
+.panel .friend-row .friend-challenge{flex-basis:135px}
+.panel .friend-row .friend-code-sm{font-size:16px;color:var(--pine)}
+.panel .toggle.unavailable{opacity:1;color:var(--muted)}
+.panel .sheet-head h2{min-width:0;overflow-wrap:anywhere}
+#title .title-nav{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+@media(max-width:360px){#title .title-nav{grid-template-columns:1fr}}
+#title .title-nav .btn{min-width:0}
+#tut.show ~ #toast,body:has(#ad.show) #toast{visibility:hidden}
+body:has(#tut.show) #play-bloom{visibility:hidden}
+
+@media(max-height:740px){
+  .pu-ring{width:44px;height:44px}
+  .pu-ring img{width:36px;height:36px}
+  #powerups{padding-block:4px 6px}
+}
+@media(prefers-reduced-motion:reduce){#score.bump{transform:none}}
+body:not(:has(.overlay.show)) #toast{transform:translate(-50%,-50%);padding:5px 10px;line-height:1.15}
+body:has(#pu-target:not(.off)):not(:has(.overlay.show)) #toast{visibility:hidden}
+#pu-first .pu-first-star{display:grid;grid-template-columns:minmax(0,1fr);place-items:center;height:60px}
+.pu-first-star:has(#banner:not(.hidden))>img{display:none}
+#pu-first #banner{position:static;transform:none;width:100%;min-width:0}
+/* The sheet scrolls transformed bounds too. Keep the full-size endpoint
+   and use a monotone scale here so the SVG never exceeds its grid track. */
+#pu-first #banner-svg{width:100%;animation-name:first-banner-in;animation-timing-function:ease-out}
+@keyframes first-banner-in{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+#banner:has(#banner-badge:not(.hidden)) #banner-svg{display:none}
+#banner-badge span,#ov-new span{position:relative;z-index:1}
+#ov-stars span.lit{transform:scale(1)}
+#tut:has(#tut-done:not(.hidden)) #tut-caption{display:none}
+#tut-done{width:max-content;max-width:94%;white-space:normal;text-align:center}
+#account #acct-chip-name,#title #acct-chip-name{font-size:16px}
+#acct-signin .btn:disabled{filter:none;opacity:1}
+.panel .privacy-link a{display:inline-flex;align-items:center;min-height:44px}
+#account .friend-row :is([data-req-accept],[data-challenge-play]),.friend-preview [data-preview-send]{
+  --top:#b0f7cf;--base:#66d6ad;--foot:#34856c;color:#123e38
+}
+#account .friend-row .friend-remove{display:grid;place-items:center;padding:0}
+#account section:last-child{margin-bottom:0}
+#account .friend-list:has(>.friend-row){display:grid;gap:12px}
+#account .friend-row{margin:0}
+#account .friend-row .friend-h2h:empty{display:none}
+#account .friend-row .friend-challenge{flex:1 1 calc(100% - 56px)}
+#account .friend-row .btn.sm{margin:0}
+#account .friend-code,#account .friend-code-sm{font-variant-numeric:tabular-nums}
+#account .friend-row .friend-remove:active{transform:scale(.96)}
+#boards .request-label{display:block}
+@media(max-width:360px){#account .acct-name-row input{flex-basis:100%!important}}
+/* Short screens need the banner below the timer and room for the close target. */
+@media(max-width:600px) and (max-height:745px){
+  body>#banner{top:calc(env(safe-area-inset-top) + 166px)}
+}
+@media(max-width:360px){
+  .hud-box{padding-inline:5px}
+  #best-label{letter-spacing:.04em;line-height:1.08}
+  #combo{letter-spacing:-.02em}
+  .panel .sheet-head{padding-inline:55px}
 }

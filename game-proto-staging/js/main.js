@@ -10,7 +10,7 @@ import { dailyRng, localDateKey, hashSeed, makeRng } from './rng.js';
 import { SHAPES, makePiece, setActivePalette } from './pieces.js';
 import { APP_NAME } from './brand.js';
 import { Sprites } from './sprites.js';
-import { PACKS, packBySlug, isPackUnlocked, lockText, loadCosmetics, selectedPack, setSelectedPack, toggleFavorite, recolorHex, unlockContext } from './cosmetics.js';
+import { masteryFor, recordSkinLines, PACKS, packBySlug, isPackUnlocked, lockText, loadCosmetics, selectedPack, setSelectedPack, toggleFavorite, recolorHex, unlockContext } from './cosmetics.js';
 import { Accounts, authErrorMessage, safeSharedPhotoURL, safeSessionPhotoURL } from './accounts.js';
 import { Leaderboards, mockBoard, sampleRank, boardKey, weekKeyFor, escapeHtml, facebookShareDialogURL } from './leaderboards.js';
 import { Challenges, challengeRng, challengeStatus, timeLeftText, headToHead } from './challenges.js';
@@ -84,6 +84,24 @@ const S = {
   autoSaving: false, bannerUntil: 0,
   armed: null, sweepMode: 'row', level: 1,
 };
+// One reusable flower per host. CSS owns motion, no independent frame loop.
+for (const id of ['home-bloom', 'play-bloom', 'result-bloom']) {
+  $(id).append($('bloom').content.cloneNode(true));
+}
+const buddy = $('play-bloom');
+let bloomReset;
+function reactBloom(mood) {
+  clearTimeout(bloomReset);
+  buddy.dataset.mood = mood;
+  buddy.classList.toggle('alternate');
+  bloomReset = setTimeout(() => { delete buddy.dataset.mood; }, mood === 'place' ? 380 : 1200);
+}
+function syncVisibility() {
+  document.body.classList.toggle('away', document.hidden);
+}
+document.addEventListener('visibilitychange', syncVisibility);
+syncVisibility();
+
 const emptyCharges = () => ({ bomb: 0, sweep: 0, reshuffle: 0, star: 0 });
 const totalCharges = () => Object.values(S.charges).reduce((a, b) => a + b, 0);
 // Charges persist until used (no expiry). Earn in the fixed rotation,
@@ -95,6 +113,7 @@ function addCharge(type) {
 function spendCharge(type) {
   if (!S.charges[type]) return;
   S.charges[type]--;
+  if (!S.autoSaving) reactBloom('power');
   renderPowerups();
 }
 // Ring + milestone text for the dock. A held charge shows a full ring (it
@@ -163,6 +182,8 @@ function layout() {
     gb.drawImage(Sprites.board(boardSize, cell), bx - 14, by - 14, boardSize + 28, boardSize + 28);
   }
   // Position the glowing board frame (DOM, behind the canvas) around the board.
+  const slot = $('pu-target').getBoundingClientRect();
+  $('toast').style.setProperty('--dock-center', (slot.top + slot.height / 2) + 'px');
   const glow = $('board-glow');
   glow.style.left = (bx - 14) + 'px'; glow.style.top = (by - 14) + 'px';
   glow.style.width = (boardSize + 28) + 'px'; glow.style.height = (boardSize + 28) + 'px';
@@ -224,11 +245,25 @@ function wouldClear(shape, r, c) {
 }
 
 // ---------- Render loop ----------
-let last = performance.now();
+// Use the same cover set as timerPaused. A provider changes the ad class
+// directly, so observe both provider-driven and show()-driven transitions.
+const covers = ['menu', 'settings', 'title', 'over', 'ad'].map($);
+let last = 0, pendingFrame = null;
+function syncFrames() {
+  if (document.hidden || covers.some(el => el.classList.contains('show'))) {
+    if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
+    pendingFrame = null;
+  } else if (pendingFrame === null) {
+    last = performance.now();
+    pendingFrame = requestAnimationFrame(frame);
+  }
+}
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  update(dt); draw(now / 1000);
-  requestAnimationFrame(frame);
+  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+  last = now;
+  update(dt);
+  draw(now / 1000);
+  pendingFrame = requestAnimationFrame(frame);
 }
 function update(dt) {
   for (const p of fx.particles) { p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; p.life -= dt; }
@@ -419,7 +454,7 @@ function draw(t) {
     if (k.t < 0) { block(bx + k.c * s, by + k.r * s, s, k.color, 1, 1); continue; }
     const p = Math.min(1, k.t / 0.45);
     let scale, alpha;
-    if (reducedMotion()) { scale = 1 - p * 0.8; alpha = 1 - p; }
+    if (reducedMotion()) { scale = 1; alpha = 1 - p; }
     else if (p < 0.35) { scale = 1 + 0.12 * easeOut(p / 0.35); alpha = 1; }
     else {
       const q = (p - 0.35) / 0.65;
@@ -432,34 +467,41 @@ function draw(t) {
     const p = S.tray[i]; if (!p || (drag && drag.slot === i)) continue;
     const sh = p.shape, ts = trayCellFor(sh);
     const bob = reducedMotion() ? 0 : Math.sin(t * 2 + i * 1.7) * 3;
-    const flip = fx.trayFlip > 0 ? Math.abs(Math.cos(fx.trayFlip * Math.PI)) : 1;
-    // Deal-in is a fade, never a drop: the old slide dropped fresh pieces
+    const flip = !reducedMotion() && fx.trayFlip > 0 ? Math.abs(Math.cos(fx.trayFlip * Math.PI)) : 1;
+    // Deal-in scales around the slot centre, never a drop: the old slide dropped fresh pieces
     // 80px below their resting spot, but the tray zone has only ~4px of
     // spare room above the stage bottom, so every re-deal sliced the
     // pieces off at the canvas edge for the first 0.25s (Dylan, Nov 12,
     // 6:10 PM iPhone shot, mid-game — the tray only breaks after play
     // starts, when the tray first re-deals). The flip below still animates
-    // the deal; the fade keeps pieces exactly at rest the whole time.
+    // the deal without moving the centre.
     const cx = L.trayX + L.slotW * (i + 0.5), cy = L.trayY + L.trayH / 2 + bob;
     const canFit = fitsAnywhere(S.board, sh);
-    const fade = 0.35 + 0.65 * easeOut(fx.trayIn);
-    pieceAt(p, cx - (sh.w * ts) / 2, cy - (sh.h * ts) / 2, ts * flip, (canFit ? 1 : 0.35) * fade);
-    if (p.helper && Sprites.ready) {
+    const dealProgress = reducedMotion() ? 1 : easeOut(Math.max(0, (fx.trayIn - i * .08) / (1 - i * .08)));
+    const fade = .45 + .55 * dealProgress;
+    const dealt = ts * flip * (.84 + .16 * dealProgress);
+    pieceAt(p, cx - sh.w * dealt / 2, cy - sh.h * dealt / 2, dealt, (canFit ? 1 : 0.35) * fade);
+    if (p.helper) {
       // Helper star as a corner badge on the piece (no room above it now
       // that tray tiles are large — a star above would cover board cells).
-      const d = ts * 0.95;
-      const hx = cx + (sh.w * ts) / 2 - d * 0.25, hy = cy - (sh.h * ts) / 2 + d * 0.25;
-      g.drawImage(Sprites.star('#ffd21f'), hx - d / 2, hy - d / 2, d, d);
-      // The spec's mark (difficulty rule 4: the helper is "marked with a
-      // ✦") drawn literally on the badge — dark amber on the gold star
-      // so the glyph reads at tray size. (Dec 9, 2026 review fix: the
-      // badge alone was a gold star, not the specified ✦.)
+      const d = Math.max(24, Math.min(38, ts));
+      const hx = Math.min(cx + sh.w * ts / 2 - d / 4, cx + L.slotW / 2 - d / 2);
+      const hy = Math.max(cy - sh.h * ts / 2 + d / 4, L.trayY + d / 2);
       g.save();
-      g.fillStyle = '#8a5a00';
-      g.font = `bold ${Math.round(d * 0.58)}px 'Baloo 2', sans-serif`;
+      g.beginPath();
+      g.arc(hx, hy, d * .48, 0, Math.PI * 2);
+      g.fillStyle = '#fff2aa';
+      g.fill();
+      g.strokeStyle = '#643249';
+      g.lineWidth = 1.5;
+      g.stroke();
+      const star = Sprites.ready && Sprites.star('#ffd21f');
+      if (star) g.drawImage(star, hx - d / 2, hy - d / 2, d, d);
+      g.fillStyle = '#441f38';
+      g.font = `bold ${Math.round(d * .7)}px system-ui, sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText('✦', hx, hy + d * 0.04);
+      g.fillText('✦', hx, hy + d * .04);
       g.restore();
     }
   }
@@ -473,6 +515,7 @@ function draw(t) {
     pieceAt(drag.piece, drag.x - (sh.w * ds) / 2, drag.y - (sh.h * ds) / 2, ds, 0.95);
     drag.scale += (1 - drag.scale) * 0.35;
   }
+  if (!reducedMotion()) {
   // particles: glossy gold stars + confetti (pre-rendered sprites)
   for (const p of fx.particles) {
     g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.globalAlpha = Math.min(1, p.life * 2);
@@ -510,6 +553,7 @@ function draw(t) {
     else g.fillRect(L.bx + p.idx * L.cell + L.cell * 0.42, L.by, L.cell * 0.16, L.size);
     g.globalAlpha = 1;
   }
+  }
   // popups — chunky display type. Each popup can carry a delay so a
   // multi-line clear doesn't pile "Double! / Combo xN / Board clear +300"
   // on top of each other mid-animation — they used to all start at t=0 in
@@ -519,9 +563,28 @@ function draw(t) {
     const t = p.t - (p.delay || 0);
     if (t < 0) continue;
     const k = t / 1.2;
-    g.globalAlpha = 1 - k * k; g.textAlign = 'center'; g.font = `800 ${p.size * (1 + 0.25 * easeOut(Math.min(1, t * 5)))}px 'Baloo 2', 'Fredoka', system-ui, sans-serif`;
-    g.lineWidth = 6; g.strokeStyle = 'rgba(122,60,0,0.75)'; g.strokeText(p.text, p.x, p.y - k * 50);
-    g.fillStyle = p.color; g.fillText(p.text, p.x, p.y - k * 50); g.globalAlpha = 1;
+    const motion = reducedMotion() ? 0 : 1;
+    g.globalAlpha = 1 - k * k; g.textAlign = 'center'; g.font = `800 ${p.size * (1 + motion * 0.25 * easeOut(Math.min(1, t * 5)))}px 'Baloo 2', 'Fredoka', system-ui, sans-serif`;
+    const metrics = g.measureText(p.text);
+    const half = Math.min(w / 2, metrics.width / 2 + 5);
+    let x = Math.max(half, Math.min(w - half, p.x));
+    let y = p.y - motion * k * 50;
+    let maxWidth = w - 10;
+    // Only numeric points follow the board. Keep timer and combo lanes intact.
+    if (/^\+\d+$/.test(p.text)) {
+      // Intersect the shaking board with the canvas in translated coordinates.
+      // Include the 3px outer stroke and 2px of antialiasing clearance.
+      const left = Math.max(bx, -shX) + 5, right = Math.min(bx + size, w - shX) - 5;
+      maxWidth = right - left;
+      const extent = Math.min(maxWidth / 2, Math.max(metrics.width / 2,
+        metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight));
+      x = Math.max(left + extent, Math.min(right - extent, p.x));
+      y = Math.max(Math.max(by, -shY) + 5 + metrics.actualBoundingBoxAscent,
+        Math.min(Math.min(by + size, h - shY) - 5 - metrics.actualBoundingBoxDescent, y));
+    }
+    g.lineJoin = 'round';
+    g.lineWidth = 6; g.strokeStyle = '#572843'; g.strokeText(p.text, x, y, maxWidth);
+    g.fillStyle = p.color; g.fillText(p.text, x, y, maxWidth); g.globalAlpha = 1;
   }
   g.restore();
 }
@@ -532,7 +595,8 @@ const easeOut = (x) => 1 - Math.pow(1 - x, 3);
 // spilling outside the tile (Dylan, Nov 12, 6:10 PM iPhone shot). The
 // bomb's single centre burst keeps confetti (an explosion, not a piece).
 function burst(x, y, color, n = 10, starsOnly = false) {
-  if (reducedMotion()) n = Math.min(n, 4);
+  if (reducedMotion()) return;
+  n = Math.min(n, 144 - fx.particles.length);
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, sp = 120 + Math.random() * 380;
     fx.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 260, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 12,
@@ -542,7 +606,8 @@ function burst(x, y, color, n = 10, starsOnly = false) {
 // Jackpot-style burst: star + confetti shower across the board (visual
 // juice only — never a random reward, never a gamble mechanic).
 function jackpotBurst() {
-  const n = reducedMotion() ? 12 : 48;
+  if (reducedMotion()) return;
+  const n = Math.min(48, 192 - fx.particles.length);
   for (let i = 0; i < n; i++) {
     const x = L.bx + Math.random() * L.size, y = L.by + Math.random() * L.size * 0.6;
     const color = ['#ffd21f', '#ff5da2', '#2f8cff', '#2fd65a', '#ff8a1e'][i % 5];
@@ -567,7 +632,28 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 // <svg> element, not the text: an SVG <text> has no offsetWidth, so the
 // restart-reflow trick would not work on it.
 let bannerTimer = null;
-function showBanner(text, ms = 1100) {
+// Only consume a level announcement after an uninterrupted visible beat.
+let pendingLevel = '', showingLevel = false;
+function syncLevelBanner() {
+  if (!pendingLevel) return;
+  if (document.hidden || document.querySelector('.overlay.show')) {
+    if (showingLevel) {
+      clearTimeout(bannerTimer);
+      $('banner').classList.add('hidden');
+      showingLevel = false;
+    }
+  } else if (S.running && $('banner').classList.contains('hidden')) {
+    showBanner(pendingLevel, 1400, true);
+  }
+}
+function expireBanner() {
+  $('banner').classList.add('hidden');
+  if (showingLevel) pendingLevel = '';
+  showingLevel = false;
+  syncLevelBanner();
+}
+function showBanner(text, ms = 1100, level = false) {
+  showingLevel = level;
   const b = $('banner');
   $('banner-badge').classList.add('hidden');
   const svg = $('banner-svg');
@@ -587,12 +673,13 @@ function showBanner(text, ms = 1100) {
   S.bannerUntil = Date.now() + ms; // charge clocks pause while a banner shows
   svg.style.animation = 'none'; void svg.offsetWidth; svg.style.animation = '';
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
+  bannerTimer = setTimeout(expireBanner, ms);
 }
 // NEW BEST celebration: the same glossy gold medallion as the game-over
 // panel, shown big with a spring pop + sparkle burst (jackpotBurst at the
 // call site). Not a text banner — a whole badge that appears.
 function showBestBadge(ms = 1500) {
+  showingLevel = false;
   const b = $('banner');
   $('banner-text').classList.add('hidden');
   const badge = $('banner-badge');
@@ -601,7 +688,7 @@ function showBestBadge(ms = 1500) {
   S.bannerUntil = Date.now() + ms;
   badge.style.animation = 'none'; void badge.offsetWidth; badge.style.animation = '';
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
+  bannerTimer = setTimeout(expireBanner, ms);
 }
 function edgeFlash() {
   if (reducedMotion()) return;
@@ -679,7 +766,19 @@ function setModeUI() {
   $('best-label').textContent = S.mode === 'daily' ? 'DAILY BEST' : S.mode === 'challenge' ? 'TO BEAT' : 'BEST';
   renderBest(modeBest());
 }
+function resetPresentation() {
+  pendingLevel = '';
+  showingLevel = false;
+  clearTimeout(bloomReset);
+  delete buddy.dataset.mood;
+  for (const key of ['particles', 'clearing', 'popups', 'placedFlash', 'squash', 'rings', 'beams']) fx[key].length = 0;
+  fx.shake = fx.trayFlip = 0;
+  setShakeOffset(0, 0);
+  clearTimeout(bannerTimer);
+  $('banner').classList.add('hidden');
+}
 function startGame(mode = 'classic', dateKey = localDateKey()) {
+  resetPresentation();
   // A fresh game never starts under the game-over panel: hide it here, not
   // in every caller. The Play-again button did; the __gb.startDaily hook
   // didn't — a replay started from the panel left #over covering the live
@@ -768,6 +867,7 @@ function resumableSave() {
   return sv;
 }
 function restoreGame(d) {
+  resetPresentation();
   S.mode = d.mode === 'daily' ? 'daily' : d.mode === 'challenge' ? 'challenge' : 'classic'; S.dateKey = d.dateKey || null;
   S.rng = S.mode === 'daily' ? dailyRng(S.dateKey) : S.mode === 'challenge' ? challengeRng(S.dateKey) : Math.random;
   S.challengeId = d.challengeId || null; S.challengeToBeat = d.challengeToBeat || 0;
@@ -821,7 +921,9 @@ function place(slot, r, c) {
   let gained = placementPoints(sh.cells.length);
   const { rows, cols } = wouldClearNow();
   const lines = rows.length + cols.length;
+  reactBloom(!lines ? 'place' : lines > 1 || S.combo ? 'combo' : 'clear');
   if (lines) {
+    if (!Tutorial.active) recordSkinLines(lines);
     const linesBefore = S.lines;
     S.combo++; S.sinceClear = 0; S.maxCombo = Math.max(S.maxCombo, S.combo); S.lines += lines;
     const cells = new Set();
@@ -897,7 +999,8 @@ function place(slot, r, c) {
     if (lvl > 1) {
       S.timeLeft = Math.min(TIMER.cap, S.timeLeft + TIMER.levelUpBonus);
       renderTimerBar();
-      showBanner(`LEVEL ${lvl} UP!  +${TIMER.levelUpBonus}s`, 1400);
+      pendingLevel = `LEVEL ${lvl} UP!  +${TIMER.levelUpBonus}s`;
+      syncLevelBanner();
       jackpotBurst();
       Sfx.levelUp(); Haptics.medium();
       Analytics.log('level_up', { level: lvl });
@@ -927,6 +1030,7 @@ function grantCharge() {
   // slot with a sparkle trail, POWER-UP! banner, chime + haptics, slot burst.
   edgeFlash();
   Sfx.powerup(); Haptics.medium();
+  reactBloom('power');
   showBanner('POWER-UP!', 1100);
   const slotBtn = document.querySelector(`#powerups .pu[data-pu="${type}"]`);
   const cx = L.bx + L.size / 2, cy = L.by + L.size / 2;
@@ -1045,7 +1149,7 @@ function applyReshuffle() {
   spendCharge('reshuffle');
   fx.trayFlip = 1; // cards flip and deal (tray re-deals with a flip)
   deal(); // fair-deal tray rule applies to the new tray, same as always
-  toast('New tray dealt');
+  if (!S.tray.some(piece => piece?.helper)) toast('New tray dealt');
   S.puUsed++; Analytics.log('powerup_used', { type: 'reshuffle' });
   saveGame(); checkGameOver();
 }
@@ -1116,6 +1220,7 @@ function findSweepSave() {
 // when the freeze ends. Caller owns S.autoSaving around the whole attempt.
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 async function presentSave(iconName, slotType, target, apply) {
+  reactBloom('saved');
   showBanner('SAVED!', 1100);
   Sfx.powerup(); Haptics.medium();
   const slotBtn = document.querySelector(`#powerups .pu[data-pu="${slotType}"]`);
@@ -1270,12 +1375,16 @@ async function finishGame(reason) {
   else ovDate.classList.add('hidden');
   // Star rating, revealed one star at a time once the panel is up.
   const stars = (isBest || S.score >= 1000) ? 3 : S.score >= 400 ? 2 : 1;
+  $('result-bloom').dataset.mood = isBest && !challenge ? 'best' : 'comfort';
   const showPanel = () => {
     document.querySelectorAll('#ov-stars span').forEach((s, i) => {
       s.classList.remove('lit');
       if (i < stars) setTimeout(() => s.classList.add('lit'), 250 + i * 350);
     });
-    $('over').classList.add('show');
+    // A final placement can level up without ever returning to the board.
+    $('ov-level').textContent = pendingLevel;
+    $('ov-level').classList.toggle('hidden', !pendingLevel);
+    show('over', true);
   };
   // Cloud submits run BEFORE the ad (same as the old Play-again flow,
   // where finishGame completed before any ad could appear): a player who
@@ -1304,7 +1413,7 @@ async function finishGame(reason) {
   // inside it. Showing both at once stacks two badges on top of each other
   // — that was the doubled-badge look in the game-over screenshot.
   // Challenges skip the badge beat (no NEW BEST for a challenge game).
-  if (isBest && !challenge) { jackpotBurst(); showBestBadge(1500); setTimeout(showPanel, 1500); }
+  if (isBest && !challenge) { reactBloom('best'); jackpotBurst(); showBestBadge(1500); setTimeout(showPanel, 1500); }
   else showPanel();
   if (lvlAfter > lvlBefore) showBanner(`PLAYER LEVEL ${lvlAfter}!`, 1600);
   renderPlayerCard();
@@ -1358,7 +1467,41 @@ cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
 
 // ---------- UI wiring ----------
-function show(id, on) { $(id).classList.toggle('show', on); }
+const openers = new Map();
+function show(id, on) {
+  const layer = $(id);
+  if (layer.classList.contains('show') === on) return;
+  // The earned banner gets a reserved space inside the first-use card.
+  if (id === 'pu-first') {
+    if (on) layer.querySelector('.pu-first-star').append($('banner'));
+    else $('edge-flash').before($('banner'));
+  }
+  layer.classList.toggle('show', on);
+  const x = layer.querySelector('.panel-x');
+  if (!x) return;
+  if (on) {
+    openers.set(id, document.activeElement);
+    layer.querySelector('.sheet-body').scrollTop = 0;
+    x.focus({ preventScroll: true });
+  } else {
+    openers.get(id)?.focus({ preventScroll: true });
+    openers.delete(id);
+  }
+}
+for (const [id, action] of Object.entries({ menu: 'btn-resume', over: 'btn-home', invite: 'btn-invite-decline', 'pu-first': 'btn-pu-first' })) {
+  $('x-' + id).onclick = () => $(action).click();
+}
+document.addEventListener('keydown', e => {
+  const sheet = [...document.querySelectorAll('.overlay.show [role="dialog"]')].at(-1);
+  if (!sheet || $('ad').classList.contains('show')) return;
+  if (e.key === 'Escape') sheet.querySelector('.panel-x').click();
+  if (e.key !== 'Tab') return;
+  const items = [...sheet.querySelectorAll('button:enabled,input:enabled,a[href]')].filter(el => el.getClientRects().length);
+  if (!sheet.contains(document.activeElement) || document.activeElement === (e.shiftKey ? items.at(0) : items[0])) {
+    e.preventDefault();
+    (e.shiftKey ? items.at(-1) : items[0]).focus();
+  }
+});
 document.title = APP_NAME;
 // Wordmark is inline SVG text (fix13): set the <text> content from the
 // brand name — the old code wrote Clear<span>bloom</span> into the .logo
@@ -1619,6 +1762,7 @@ function maybeDailyReminder() {
 // ---- Friends — account & sign-in (Update 3) ----
 // Guests play everything except social; sign-in is optional and never
 // required to play. Safe to call before Accounts.init() resolves.
+let socialUid;
 function refreshAccountUI() {
   const st = Accounts.debugState();
   const nameEl = $('acct-name'), subEl = $('acct-sub'), codeEl = $('acct-code');
@@ -1728,6 +1872,15 @@ function refreshAccountUI() {
   }
   const msg = $('acct-msg');
   if (msg && !msg.dataset.sticky) { msg.textContent = ''; msg.classList.remove('error'); }
+  if (socialUid !== Accounts.uid) {
+    socialUid = Accounts.uid;
+    if ($('account').classList.contains('show')) {
+      hideFriendPreview($('acct-friend-preview'));
+      renderFriendList($('acct-friend-list'));
+      renderFriendRequests();
+      loadHeadToHead(true);
+    }
+  }
   refreshRankChip(); // sign-in state changes which rank path the chip uses
 }
 // First letter of a display name, for avatar circles. '?' when empty.
@@ -1768,7 +1921,7 @@ function openAccount() {
   acctMsg('');
   renderFriendList($('acct-friend-list'));
   renderFriendRequests();
-  loadHeadToHead();
+  loadHeadToHead(true);
   // Guests are told plainly why adding friends needs sign-in (friends
   // are saved to the account) instead of meeting a bare "sign in" on
   // submit — the Dayzle rule: say the dependency up front.
@@ -1788,7 +1941,6 @@ $('btn-account').onclick = openAccount;
 // of jumping straight into Google sign-in from the title.
 $('btn-title-signin').onclick = () => { openAccount(); };
 $('btn-set-account').onclick = () => { show('settings', false); openAccount(); };
-$('btn-acct-close').onclick = () => show('account', false);
 $('btn-acct-x').onclick = () => show('account', false);
 // Save is the one clear path to play without an account (Dylan, Nov 12):
 // it saves the typed name to the guest profile and closes the panel so
@@ -1933,6 +2085,7 @@ $('acct-password-input').addEventListener('keydown', (e) => {
 $('btn-sign-out').onclick = async () => {
   await Accounts.signOut();
   toast('Signed out'); refreshAccountUI();
+  renderFriendRequests(); loadHeadToHead(true);
 };
 // Two-step delete: first tap arms it, second tap wipes. Arms itself back
 // after 5s so a stray tap can't delete anything.
@@ -1981,7 +2134,10 @@ Accounts.onChange(() => refreshAccountUI());
 // ---- Leaderboards (Update 3, batch 2) ----
 let boardTab = 'daily', boardScope = 'global';
 function syncBoardTabs() {
-  const t = (id, on) => { const b = $(id); if (b) b.classList.toggle('on', on); };
+  const t = (id, on) => {
+    const b = $(id);
+    if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  };
   t('board-tab-daily', boardTab === 'daily');
   t('board-tab-weekly', boardTab === 'weekly');
   t('board-scope-global', boardScope === 'global');
@@ -2006,17 +2162,22 @@ function renderFriendList(el) {
   const friends = Leaderboards.friends();
   target.innerHTML = friends.length
     ? friends.map((f) => `<div class="friend-row">${avatarHTML(f.displayName, f.photoURL)}<span class="board-name">${escapeHtml(f.displayName)}</span><span class="friend-h2h" data-h2h="${escapeHtml(f.uid)}" title="Head-to-head record"></span><span class="friend-code-sm">${escapeHtml(f.code)}</span><button class="btn ghost sm friend-challenge" data-uid="${escapeHtml(f.uid)}" data-name="${escapeHtml(f.displayName)}">Challenge</button><button class="friend-remove" data-uid="${escapeHtml(f.uid)}" aria-label="Remove ${escapeHtml(f.displayName)}">✕</button></div>`).join('')
-    : '';
+    : '<p class="small">No friends yet. Share your invite or enter a friend code to get started.</p>';
 }
 // Head-to-head records for every friend, filled into the [data-h2h]
 // spans in both friend lists. Async + cached per panel open: a failed
 // fetch just leaves the spans blank instead of a wrong record.
 let h2hLoadedFor = '';
-async function loadHeadToHead() {
-  if (!Accounts.signedIn) return;
+async function loadHeadToHead(forAccount = false) {
+  const list = $('acct-challenges');
+  if (!Accounts.signedIn) { list.textContent = 'Sign in to challenge friends.'; return; }
+  const uid = Accounts.uid;
+  if (forAccount) list.textContent = 'Loading challenges…';
   const key = Accounts.uid + ':' + Leaderboards.friends().map((f) => f.uid).join(',');
-  if (key === h2hLoadedFor) return;
+  if (!forAccount && key === h2hLoadedFor) return;
   const res = await Challenges.fetchChallenges();
+  if (Accounts.uid !== uid || !Accounts.signedIn) return;
+  if (forAccount) paintChallenges(list, res);
   if (!res.ok) return;
   const all = [...res.incoming, ...res.outgoing];
   h2hLoadedFor = key;
@@ -2046,14 +2207,17 @@ function friendRequestRowHTML(r, dir) {
 async function renderFriendRequests() {
   const targets = [$('acct-friend-requests'), $('friend-requests')].filter(Boolean);
   if (!targets.length) return;
-  if (!Accounts.signedIn) { targets.forEach((t) => { t.innerHTML = ''; }); return; }
+  if (!Accounts.signedIn) { targets.forEach(t => { t.textContent = 'Sign in to see friend requests.'; }); return; }
+  const uid = Accounts.uid;
+  targets.forEach(t => { t.textContent = 'Loading requests…'; });
   const res = await FriendRequests.fetchRequests();
+  if (Accounts.uid !== uid || !Accounts.signedIn) return;
   let html = '';
   if (res.ok) {
     const incoming = res.incoming.filter((r) => r.status === 'pending');
     const outgoing = res.outgoing.filter((r) => r.status === 'pending');
     if (incoming.length || outgoing.length) {
-      html += '<span class="acct-label">Friend requests</span>';
+      html += '<span class="acct-label request-label">Friend requests</span>';
       html += incoming.map((r) => friendRequestRowHTML(r, 'incoming')).join('');
       html += outgoing.map((r) => friendRequestRowHTML(r, 'outgoing')).join('');
     }
@@ -2061,7 +2225,7 @@ async function renderFriendRequests() {
     // inside fetchRequests already added them; re-render the lists.
     if (res.synced > 0) { renderFriendList(); renderFriendList($('acct-friend-list')); loadHeadToHead(); }
   }
-  targets.forEach((t) => { t.innerHTML = html; });
+  targets.forEach((t) => { t.innerHTML = html || (res.ok ? 'No pending requests.' : 'Could not load requests. Check your connection.'); });
 }
 async function onFriendRequestClick(e) {
   const t = e.target.closest ? e.target.closest('[data-req-accept], [data-req-decline], [data-req-cancel]') : null;
@@ -2110,7 +2274,9 @@ async function loadBoard() {
     renderFriendList();
     return;
   }
-  const res = await Leaderboards.fetchBoard({ board: boardTab, scope: boardScope });
+  const tab = boardTab, scope = boardScope, uid = Accounts.uid;
+  const res = await Leaderboards.fetchBoard({ board: tab, scope });
+  if (tab !== boardTab || scope !== boardScope || uid !== Accounts.uid) return;
   if (!res.ok) {
     list.innerHTML = '<li class="board-empty">Leaderboard unavailable right now.</li>';
     if (note) note.textContent = boardNoteFor(res, false);
@@ -2248,8 +2414,9 @@ async function onFriendListClick(e) {
     if (!Accounts.signedIn) { toast('Sign in to challenge friends'); return; }
     const res = await Challenges.createChallenge({ toUid: chBtn.dataset.uid, toName: chBtn.dataset.name });
     if (!res.ok) { toast(res.reason === 'rules-not-deployed' ? 'Challenges are still being set up — check back soon.' : "Couldn't create the challenge"); return; }
-    try { await navigator.clipboard.writeText(res.link); } catch {}
-    toast(`Challenge sent to ${chBtn.dataset.name} — link copied, share it with them`);
+    let copied = false;
+    try { await navigator.clipboard.writeText(res.link); copied = true; } catch {}
+    toast(`Challenge sent to ${chBtn.dataset.name}${copied ? ' — link copied, share it with them' : ''}`);
     renderChallengeList();
     return;
   }
@@ -2270,36 +2437,41 @@ $('acct-friend-requests').onclick = onFriendRequestClick;
 // ---- Challenges (Update 3, batch 3) ----
 function challengeRowHTML(c, opp, myScore, dir) {
   const oppName = escapeHtml(opp ? opp.name : 'Opponent');
+  const avatar = avatarHTML(opp?.name || 'Opponent', '');
   const oppScore = opp ? opp.score : null;
   const left = timeLeftText(c);
   if (c.status === 'expired') {
     const result = (myScore != null && oppScore != null)
       ? (myScore > oppScore ? ' — you won!' : myScore === oppScore ? ' — tied!' : ' — you lost.')
       : '';
-    return `<div class="friend-row"><span class="board-name">${oppName} · expired${result}</span><button class="btn ghost sm" data-challenge-rematch="${escapeHtml(c.id)}" data-uid="${escapeHtml(opp ? opp.uid : '')}" data-name="${oppName}">Rematch</button></div>`;
+    return `<div class="friend-row">${avatar}<span class="board-name">${oppName} · expired${result}</span><button class="btn ghost sm" data-challenge-rematch="${escapeHtml(c.id)}" data-uid="${escapeHtml(opp ? opp.uid : '')}" data-name="${oppName}">Rematch</button></div>`;
   }
   if (c.status === 'done') {
     const result = (myScore != null && oppScore != null)
       ? (myScore > oppScore ? 'You won!' : myScore === oppScore ? 'Tied!' : 'You lost.')
       : '';
-    return `<div class="friend-row"><span class="board-name">${oppName} · ${myScore ?? '–'}–${oppScore ?? '–'} · ${result}</span><button class="btn ghost sm" data-challenge-rematch="${escapeHtml(c.id)}" data-uid="${escapeHtml(opp ? opp.uid : '')}" data-name="${oppName}">Rematch</button></div>`;
+    return `<div class="friend-row">${avatar}<span class="board-name">${oppName} · ${myScore ?? '–'}–${oppScore ?? '–'} · ${result}</span><button class="btn ghost sm" data-challenge-rematch="${escapeHtml(c.id)}" data-uid="${escapeHtml(opp ? opp.uid : '')}" data-name="${oppName}">Rematch</button></div>`;
   }
   if (dir === 'incoming') {
     const vs = oppScore != null ? ` · they scored ${oppScore}` : '';
-    return `<div class="friend-row"><span class="board-name">${oppName} challenged you${vs} · ${left}</span><button class="btn ghost sm" data-challenge-play="${escapeHtml(c.id)}">Play</button></div>`;
+    return `<div class="friend-row">${avatar}<span class="board-name">${oppName} challenged you${vs} · ${left}</span><button class="btn ghost sm" data-challenge-play="${escapeHtml(c.id)}">Play</button></div>`;
   }
   const waiting = myScore != null ? ` · you scored ${myScore}, waiting for them` : ' · waiting for them';
-  return `<div class="friend-row"><span class="board-name">${oppName}${waiting} · ${left}</span><button class="btn ghost sm" data-challenge-copy="${escapeHtml(c.id)}">Copy link</button></div>`;
+  return `<div class="friend-row">${avatar}<span class="board-name">${oppName}${waiting} · ${left}</span><button class="btn ghost sm" data-challenge-copy="${escapeHtml(c.id)}">Copy link</button></div>`;
 }
 async function renderChallengeList() {
-  const el = $('challenge-list');
+  const el = $('account').classList.contains('show') ? $('acct-challenges') : $('challenge-list');
   if (!el) return;
   if (!Accounts.signedIn) {
     el.innerHTML = '<p class="small">Sign in to challenge friends.</p>';
     return;
   }
   el.innerHTML = '<p class="small">Loading…</p>';
+  const uid = Accounts.uid;
   const res = await Challenges.fetchChallenges();
+  if (Accounts.uid === uid && Accounts.signedIn) paintChallenges(el, res);
+}
+function paintChallenges(el, res) {
   if (!res.ok) {
     el.innerHTML = `<p class="small">${res.reason === 'rules-not-deployed' ? 'Challenges are still being set up — check back soon.' : "Couldn't load challenges — check your connection."}</p>`;
     return;
@@ -2309,7 +2481,7 @@ async function renderChallengeList() {
   for (const c of res.outgoing) rows.push(challengeRowHTML(c, Challenges.opponentOf(c, Accounts.uid), (c.scores || {})[Accounts.uid]?.score, 'outgoing'));
   el.innerHTML = rows.length ? rows.join('') : '<p class="small">No challenges yet — tap Challenge on a friend to start one.</p>';
 }
-$('challenge-list').onclick = async (e) => {
+$('acct-challenges').onclick = $('challenge-list').onclick = async (e) => {
   const t = e.target.closest ? e.target.closest('[data-challenge-play], [data-challenge-copy], [data-challenge-rematch]') : null;
   if (!t) return;
   if (t.hasAttribute('data-challenge-play')) { startChallengeGame(t.dataset.challengePlay); return; }
@@ -2321,8 +2493,9 @@ $('challenge-list').onclick = async (e) => {
   if (t.hasAttribute('data-challenge-rematch')) {
     const res = await Challenges.createChallenge({ toUid: t.dataset.uid, toName: t.dataset.name });
     if (!res.ok) { toast("Couldn't create the rematch"); return; }
-    try { await navigator.clipboard.writeText(res.link); } catch {}
-    toast(`Rematch sent to ${t.dataset.name} — link copied`);
+    let copied = false;
+    try { await navigator.clipboard.writeText(res.link); copied = true; } catch {}
+    toast(`Rematch sent to ${t.dataset.name}${copied ? ' — link copied' : ''}`);
     renderChallengeList();
   }
 };
@@ -2341,7 +2514,7 @@ async function startChallengeGame(id) {
   S.challengeOpponent = opp ? opp.name : '';
   S.challengeOpponentScore = opp ? opp.score : null;
   S.challengeToBeat = (opp && opp.score != null) ? opp.score : 0;
-  show('boards', false);
+  show('boards', false); show('account', false);
   leaveTitle(); clearSave(); startGame('challenge', ch.seed);
 }
 // A challenge link was opened? Show the challenge in the boards overlay
@@ -2404,30 +2577,44 @@ function applyPack(slug, { preview = false } = {}) {
   renderSkins();
   return true;
 }
-function skinCardHTML(pack, ctx, equipped) {
+const skinPreviews = new Map();
+function skinCardHTML(pack, ctx, equipped, cosmetics) {
   const unlocked = isPackUnlocked(pack.slug, ctx);
-  const favs = loadCosmetics().favorites;
-  const isFav = favs.includes(pack.slug);
-  const preview = Sprites.packPreview(pack);
+  const isFav = cosmetics.favorites.includes(pack.slug);
+  if (!skinPreviews.has(pack.slug)) skinPreviews.set(pack.slug, Sprites.packPreview(pack));
+  const preview = skinPreviews.get(pack.slug);
+  const { lines, rank, next, title } = masteryFor(cosmetics, pack.slug);
+  const badge = unlocked ? `<div class="mastery stage-${rank}"><strong>${title}</strong> · ${lines}${next ? ' / ' + next : ''} lines
+    ${next ? `<progress aria-label="${escapeHtml(pack.name)} lines toward next badge" max="${next}" value="${lines}"></progress>` : ' ✿'}</div>` : '';
   const state = equipped
-    ? '<span class="skin-lock" style="color:#2f8cff">Equipped</span>'
+    ? '<span class="skin-lock equipped-label">Equipped</span>'
     : unlocked
-      ? `<button class="btn ghost sm" data-use="${escapeHtml(pack.slug)}">Use</button>`
+      ? `<button class="btn ghost sm" data-use="${escapeHtml(pack.slug)}" aria-label="Use ${escapeHtml(pack.name)}">Use</button>`
       : `<div class="skin-lock">🔒 ${escapeHtml(lockText(pack))}</div>`;
   const buy = !unlocked && (pack.unlock.kind === 'iap' || pack.unlock.kind === 'supporter')
     ? `<button class="btn ghost sm" disabled aria-disabled="true">Coming soon</button>` : '';
-  return `<div class="skin-card${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}"><span class="skin-preview"><img src="${preview}" alt="${escapeHtml(pack.name)} preview"></span><div class="skin-info"><div class="skin-name">${escapeHtml(pack.name)}<span class="skin-badge">${escapeHtml(pack.badge)}</span></div><div class="skin-note">${escapeHtml(pack.note)}</div>${state}${buy}</div><button class="skin-fav${isFav ? ' on' : ''}" data-fav="${escapeHtml(pack.slug)}" ${unlocked ? '' : 'disabled title="Unlock this skin first — favorites are for skins you own"'} aria-label="${isFav ? 'Remove from favorites' : 'Add to favorites'}">${isFav ? '★' : '☆'}</button></div>`;
+  return `<div class="skin-card${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}"><span class="skin-preview"><img src="${preview}" alt="${escapeHtml(pack.name)} preview"></span><div class="skin-info"><div class="skin-name">${escapeHtml(pack.name)}<span class="skin-badge">${escapeHtml(pack.badge)}</span></div><div class="skin-note">${escapeHtml(pack.note)}</div>${badge}${state}${buy}</div><button class="skin-fav${isFav ? ' on' : ''}" data-fav="${escapeHtml(pack.slug)}" ${unlocked ? '' : 'disabled title="Unlock this skin first — favorites are for skins you own"'} aria-pressed="${isFav}" aria-label="${isFav ? 'Remove from favorites' : 'Add to favorites'} · ${escapeHtml(pack.name)}">${isFav ? '★' : '☆'}</button></div>`;
 }
 function renderSkins() {
+  const cosmetics = loadCosmetics();
   const list = $('skins-list'), favEl = $('skins-fav');
   if (!list || !favEl) return;
-  const ctx = cosmeticsCtx();
-  const equipped = selectedPack();
-  const favs = loadCosmetics().favorites.filter((s) => isPackUnlocked(s, ctx));
+  // Restore keyboard focus after rebuilding the two copies of a card.
+  const active = document.activeElement;
+  const slug = active?.dataset?.fav || active?.dataset?.use;
+  const inFavorites = favEl.contains(active);
+  const ctx = unlockContext(store.xp, cosmetics);
+  const equipped = cosmetics.selected;
+  const favs = cosmetics.favorites.filter((s) => isPackUnlocked(s, ctx));
   favEl.innerHTML = favs.length
-    ? favs.map((s) => skinCardHTML(packBySlug(s), ctx, s === equipped)).join('')
+    ? favs.map((s) => skinCardHTML(packBySlug(s), ctx, s === equipped, cosmetics)).join('')
     : '<p class="skins-empty">No favorites yet — tap ☆ on a skin you own to pin it here.</p>';
-  list.innerHTML = PACKS.map((p) => skinCardHTML(p, ctx, p.slug === equipped)).join('');
+  list.innerHTML = PACKS.map((p) => skinCardHTML(p, ctx, p.slug === equipped, cosmetics)).join('');
+  const focused = packBySlug(slug);
+  if (focused) {
+    const target = inFavorites && favs.includes(slug) ? favEl : list;
+    target.querySelector(`[data-fav="${focused.slug}"]`)?.focus();
+  }
 }
 function openSkins() {
   renderSkins();
@@ -2825,7 +3012,15 @@ Accounts.init().then(() => {
 }).catch(() => refreshAccountUI());
 layout();
 Ads.init();
-requestAnimationFrame(frame);
+const levelObserver = new MutationObserver(syncLevelBanner);
+for (const layer of document.querySelectorAll('.overlay')) {
+  levelObserver.observe(layer, { attributes: true, attributeFilter: ['class'] });
+}
+document.addEventListener('visibilitychange', syncLevelBanner);
+const coverObserver = new MutationObserver(syncFrames);
+for (const el of covers) coverObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
+document.addEventListener('visibilitychange', syncFrames);
+syncFrames();
 const isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 if (isNative) import('./native.js').then((m) => m.initNative()).catch((e) => console.warn('native init', e));
 else if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

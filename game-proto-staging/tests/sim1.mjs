@@ -1,16 +1,16 @@
 // Median-game estimate for the timer rules (Design Update 5: 120 s start,
 // 150 s cap, level-up +5 s per 15 placements, charges persist until used
 // (30 s expiry REMOVED, Dylan Nov 12), auto-save on no-moves: Reshuffle,
-// then Bomb best 3x3, then Sweep fullest line. Timeout never auto-uses a
-// charge, so it still ends the game.)
+// then Bomb best 3x3, then Sweep fullest line. Only a held Time Star saves a timeout.)
 // Greedy simulated player: each placement takes ~3s of human time; each
 // placed piece goes to the spot maximizing lines cleared, then minimizing
 // board fill. Game ends on timeout OR no-moves-left, whichever comes first.
 // Uses the real difficulty.js dealTray + scoring.js clearPoints + TIMER.
 // Variant: pass CB_VARIANT=relaxed|spicy|standard (default: all three plus
 // the 2/3-relaxed + 1/3-spicy mix Dylan ordered, each 300 games).
+import { pathToFileURL } from 'node:url';
 import { N, dealTray, fits, fitsAnywhere, TIMER, timeForClear, levelFor, LEVEL_EVERY, POWERUPS, rollVariant } from '../js/difficulty.js';
-import { clearPoints } from '../js/scoring.js';
+import { clearPoints, placementPoints, powerUpPoints, BOARD_CLEAR_BONUS, COMBO_GRACE } from '../js/scoring.js';
 
 function bestSpot(board, shape) {
   let best = null;
@@ -69,7 +69,13 @@ function findSweepSave(board, tray) {
   for (let i = 0; i < N; i++) consider('col', i);
   return best;
 }
-function playGame(seed, variant) {
+export function saveTimeout(charges) {
+  if (!charges.star) return 0;
+  charges.star--;
+  return POWERUPS.timeStarSeconds;
+}
+
+export function playGame(seed, variant) {
   let rngState = seed >>> 0;
   const rng = () => { rngState = (rngState + 0x6d2b79f5) >>> 0; let t = rngState; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   let board = Array.from({ length: N }, () => Array(N).fill(null));
@@ -80,9 +86,9 @@ function playGame(seed, variant) {
   // Same earn rules as the game: 1 per 3-line combo, 1 per 10 lines,
   // max 3, fixed rotation bomb -> sweep -> reshuffle -> star. The greedy
   // sim never uses power-ups manually; charges only get auto-used on
-  // no-moves.
+  // no-moves or timeout.
   const charges = { bomb: 0, sweep: 0, reshuffle: 0, star: 0 };
-  let earnIdx = 0, saves = { reshuffle: 0, bomb: 0, sweep: 0 };
+  let earnIdx = 0, saves = { star: 0, reshuffle: 0, bomb: 0, sweep: 0 };
   const totalCharges = () => charges.bomb + charges.sweep + charges.reshuffle + charges.star;
   const grant = () => {
     if (totalCharges() >= POWERUPS.maxCharges) return;
@@ -106,7 +112,7 @@ function playGame(seed, variant) {
           const rr = t.r + dr, cc = t.c + dc;
           if (rr >= 0 && rr < N && cc >= 0 && cc < N) board[rr][cc] = null;
         }
-        saves.bomb++; return true;
+        score += powerUpPoints(t.cleared); saves.bomb++; return true;
       }
     }
     if (charges.sweep > 0) {
@@ -115,7 +121,7 @@ function playGame(seed, variant) {
         spend('sweep');
         if (t.axis === 'row') for (let cc = 0; cc < N; cc++) board[t.idx][cc] = null;
         else for (let rr = 0; rr < N; rr++) board[rr][t.idx] = null;
-        saves.sweep++; return true;
+        score += powerUpPoints(t.full); saves.sweep++; return true;
       }
     }
     return false;
@@ -131,16 +137,22 @@ function playGame(seed, variant) {
     }
     if (!move) {
       if (tryAutoSave()) continue;
-      return { end: 'no_moves', elapsed, placed, lines, score, saves, reviveOffered: score > 0 };
+      return { end: 'no_moves', elapsed, placed, lines, score, saves };
     }
-    if (timeLeft <= 0) return { end: 'timeout', elapsed, placed, lines, score, saves, reviveOffered: score > 0 };
-    // spend the human time for this placement
-    elapsed += SECS_PER_PLACE; timeLeft -= SECS_PER_PLACE;
-    if (timeLeft <= 0) return { end: 'timeout', elapsed, placed, lines, score, saves, reviveOffered: score > 0 };
+    // Stop the move at timeout and resume planning after an automatic save.
+    const spent = Math.min(SECS_PER_PLACE, timeLeft);
+    elapsed += spent;
+    timeLeft -= spent;
+    if (timeLeft <= 0) {
+      timeLeft = saveTimeout(charges);
+      if (!timeLeft) return { end: 'timeout', elapsed, placed, lines, score, saves };
+      saves.star++;
+      continue;
+    }
     const { piece, spot } = move;
     for (const [dr, dc] of piece.shape.cells) board[spot.r + dr][spot.c + dc] = 1;
     tray[move.slot] = null; placed++;
-    score += piece.shape.cells.length;
+    score += placementPoints(piece.shape.cells.length);
     // Level-up: +5 s every 15 pieces placed (Update 5, same as the game).
     if (levelFor(placed) > levelFor(placed - 1)) timeLeft = Math.min(TIMER.cap, timeLeft + TIMER.levelUpBonus);
     const rows = [], cols = [];
@@ -154,30 +166,41 @@ function playGame(seed, variant) {
       cols.forEach((cc) => { for (let i = 0; i < N; i++) cells.add(i * N + cc); });
       for (const id of cells) board[Math.floor(id / N)][id % N] = null;
       score += clearPoints(n, cells.size, combo);
-      if (board.every((row) => row.every((v) => !v))) score += 300;
+      if (board.every((row) => row.every((v) => !v))) score += BOARD_CLEAR_BONUS;
       timeLeft = Math.min(TIMER.cap, timeLeft + timeForClear(n));
       // Earn: 1 per 3-line combo, plus 1 per 10-line milestone crossed.
       let grants = n >= 3 ? 1 : 0;
       for (let m = Math.floor(linesBefore / POWERUPS.linesMilestone) + 1; m <= Math.floor(lines / POWERUPS.linesMilestone); m++) grants++;
       for (let i = 0; i < grants; i++) grant();
-    } else { sinceClear++; if (sinceClear >= 3) combo = 0; }
+    } else { sinceClear++; if (sinceClear >= COMBO_GRACE) combo = 0; }
     if (tray.every((p) => !p)) tray = dealTray({ board, placed, helperAvailable: false, variant }, rng).tray;
-    if (placed > 600) return { end: 'cap', elapsed, placed, lines, score, saves, reviveOffered: score > 0 };
+    if (placed > 600) return { end: 'cap', elapsed, placed, lines, score, saves };
   }
 }
+export function median(rows, key) {
+  const values = rows.map(row => row[key]).sort((a,b) => a-b);
+  const mid = Math.floor(values.length / 2);
+  return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+}
+
 const GAMES = 300;
 function runBatch(label, variantOf) {
   const out = [];
   for (let i = 0; i < GAMES; i++) out.push(playGame(12345 + i * 7919, variantOf(i)));
   out.sort((a, b) => a.elapsed - b.elapsed);
-  const med = out[Math.floor(GAMES / 2)];
+  const seconds = median(out, 'elapsed');
   const byEnd = {};
   for (const g of out) byEnd[g.end] = (byEnd[g.end] || 0) + 1;
   const avg = (k) => (out.reduce((a, g) => a + g[k], 0) / GAMES).toFixed(1);
-  const totSaves = out.reduce((a, g) => a + g.saves.reshuffle + g.saves.bomb + g.saves.sweep, 0);
-  const savesByType = { reshuffle: out.reduce((a, g) => a + g.saves.reshuffle, 0), bomb: out.reduce((a, g) => a + g.saves.bomb, 0), sweep: out.reduce((a, g) => a + g.saves.sweep, 0) };
-  const reviveOffered = out.filter((g) => g.reviveOffered).length;
-  console.log(JSON.stringify({ batch: label, games: GAMES, median_secs: med.elapsed, median_min: +(med.elapsed / 60).toFixed(2), median_placed: out[Math.floor(GAMES / 2)].placed, median_lines: out[Math.floor(GAMES / 2)].lines, p10_secs: out[Math.floor(GAMES * 0.1)].elapsed, p90_secs: out[Math.floor(GAMES * 0.9)].elapsed, avg_placed: avg('placed'), avg_lines: avg('lines'), end_reasons: byEnd, revive_offered_games: reviveOffered, revive_offered_pct: +(100 * reviveOffered / GAMES).toFixed(1), autosaves_total: totSaves, autosaves_per_game: +(totSaves / GAMES).toFixed(2), autosaves_by_type: savesByType }, null, 2));
+  const savesByType = Object.fromEntries(POWERUPS.earnOrder.map(type =>
+    [type, out.reduce((sum, game) => sum + game.saves[type], 0)]));
+  const totSaves = Object.values(savesByType).reduce((sum, n) => sum + n, 0);
+  console.log(JSON.stringify({
+    batch: label, games: GAMES, median_secs: seconds, median_min: +(seconds / 60).toFixed(2),
+    median_placed: median(out, 'placed'), median_lines: median(out, 'lines'),
+    p10_secs: out[Math.floor(GAMES * 0.1)].elapsed, p90_secs: out[Math.floor(GAMES * 0.9)].elapsed,
+    avg_placed: avg('placed'), avg_lines: avg('lines'), end_reasons: byEnd,
+    autosaves_total: totSaves, autosaves_per_game: +(totSaves / GAMES).toFixed(2), autosaves_by_type: savesByType }, null, 2));
 }
 // The variant roll in the real game uses a rng separate from the deal
 // stream (so the roll never changes the pieces); the sim mirrors that with
@@ -187,11 +210,13 @@ function mixRoll(seed) {
   const rng = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   return rollVariant(rng);
 }
-const only = process.env.CB_VARIANT;
-if (only) runBatch(only, () => (only === 'standard' ? undefined : only));
-else {
-  runBatch('standard (no variant)', () => undefined);
-  runBatch('relaxed', () => 'relaxed');
-  runBatch('spicy', () => 'spicy');
-  runBatch('mix (2/3 relaxed + 1/3 spicy, Dylan Nov 12)', (i) => mixRoll(12345 + i * 7919));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const only = process.env.CB_VARIANT;
+  if (only) runBatch(only, () => (only === 'standard' ? undefined : only));
+  else {
+    runBatch('standard (no variant)', () => undefined);
+    runBatch('relaxed', () => 'relaxed');
+    runBatch('spicy', () => 'spicy');
+    runBatch('mix (2/3 relaxed + 1/3 spicy, Dylan Nov 12)', (i) => mixRoll(12345 + i * 7919));
+  }
 }

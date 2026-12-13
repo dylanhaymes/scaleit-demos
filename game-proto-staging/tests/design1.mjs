@@ -1232,7 +1232,11 @@ await test('levels: 15 placements level up, +5s, banner', async () => {
   eq(st.placed, 15, '15 pieces placed');
   eq(st.level, 2, 'level 2 after 15 placements');
   eq(st.lines, 0, 'no lines cleared by the test cells');
-  approx(st.timeLeft - 100, 5, 0.6, 'level-up +5s');
+  eq(st.timeLeft - 100, 5, 'level-up +5s');
+  await sleep(1550); // longer than the full 1400 ms announcement
+  ok(await page.locator('#banner').isHidden(), 'pause sheet stays unobstructed');
+  await page.click('#btn-resume');
+  ok(!(await page.evaluate(() => window.__gb.state().timerPaused)), 'play resumed');
   ok(await page.locator('#banner:not(.hidden)').isVisible(), 'level-up banner shown');
   ok((await page.locator('#banner-text').textContent()).includes('LEVEL 2'), 'banner says LEVEL 2');
   eq(await page.locator('#level-label').textContent(), 'LEVEL 2', 'HUD level label');
@@ -2395,7 +2399,8 @@ await test('accounts: title card + account panel show guest state, all three sig
   });
   ok(signinOnTop, 'sign-in block is above the display-name row');
   ok(await page.locator('#btn-sign-out').isHidden(), 'sign-out hidden while guest');
-  await page.click('#btn-acct-close');
+  eq(await page.locator('#account .sheet-head #btn-acct-x').innerText(), '×', 'top X replaces Done');
+  await page.click('#btn-acct-x');
   ok(await page.locator('#account.show').isHidden(), 'account panel closes');
   await ctx.close();
 });
@@ -4812,6 +4817,49 @@ await test('helper: the tray helper piece carries the ✦ mark (canvas render pa
   const texts = await page.evaluate(() => window.__drawnTexts);
   ok(texts.includes('✦'), 'canvas drew the ✦ mark');
   await page.close();
+});
+
+await test('garden sheets: one fixed header exit returns to the same underlying view', async () => {
+  const {ctx,page} = await newPage();
+  try {
+    eq(await page.locator('#title .panel-x,#ad .panel-x').count(),0,'no extra home or ad dismissal');
+    const dismiss = async (id, home = true) => {
+      await page.waitForSelector('#'+id+'.show');
+      const x = page.locator('#'+id+' .sheet-head .panel-x');
+      eq(await x.count(),1,id+' one X');
+      eq(await x.innerText(),'×',id+' X text');
+      ok(await x.getAttribute('aria-label'),id+' accessible name');
+      await page.locator('#'+id+' .panel').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      const before = await x.boundingBox();
+      await page.locator('#'+id+' .sheet-body').evaluate(el=>el.scrollTop=el.scrollHeight);
+      const after = await x.boundingBox();
+      ok(after.width>=44 && after.height>=44 && after.y>=0 && after.y+after.height<=844,id+' tap target');
+      eq(before.y,after.y,id+' stays at top');
+      await x.click();
+      eq(await page.locator('#'+id+'.show').count(),0,id+' closed');
+      if(home) ok(await page.locator('#title.show').isVisible(),id+' returns home');
+    };
+    for (const id of ['boards','store','skins','missions','account','settings','stats','rules']) {
+      if(id==='stats') await page.click('#btn-missions');
+      if(id==='rules') await page.click('#btn-title-settings');
+      await page.click(id==='settings'?'#btn-title-settings':'#btn-'+id);
+      await dismiss(id);
+    }
+    await page.evaluate(()=>{history.replaceState(null,'','?test=1&friend=fern&code=FERN42&name=Fern');window.__gb.checkInviteLink();});
+    await dismiss('invite');
+    eq((await page.evaluate(()=>window.__gb.friendsList())).length,0,'invite dismissed without adding');
+    await startClassic(page);
+    await page.click('#btn-menu');
+    await dismiss('menu',false);
+    ok(!(await page.evaluate(()=>window.__gb.state().timerPaused)),'X resumes');
+    await page.evaluate(()=>window.__gb.grantCharge());
+    await dismiss('pu-first',false);
+    eq(await page.evaluate(()=>window.__gb.state().charges.bomb),1,'acknowledgement keeps the charge');
+    await page.evaluate(()=>window.__gb.setTimeLeft(0));
+    await waitOverPanel(page);
+    await dismiss('over');
+    ok(!(await page.evaluate(()=>window.__gb.state().running)),'result exit leaves finished game stopped');
+  } finally { await ctx.close(); }
 });
 
 await test('console: 0 errors across all tests', async () => {

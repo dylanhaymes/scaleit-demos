@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#ffe9b8">
+<meta name="theme-color" content="#e2f6ee">
 <meta name="description" content="Clearbloom: drag bright blocks onto the 8x8 tray, clear rows and columns, chain combos, earn gold stars.">
 <!-- Link previews for player-shared invite links. Deliberately NO og:url:
      a canonical URL without the query would let Facebook canonicalize the
@@ -28,11 +28,18 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<template id="bloom">
+  <span class="bloom" aria-hidden="true">
+    <span class="flower"><span class="petals"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="face"><i></i><b></b><i></i></span>
+    </span>
+  </span>
+</template>
 <div id="app">
   <header id="hud">
     <div class="hud-box"><span class="label" id="best-label">BEST</span><span id="best">0</span></div>
     <div class="hud-score"><span id="score">0</span><span id="combo" class="combo"></span></div>
-    <div class="hud-actions">
+    <div class="hud-actions"><span id="play-bloom"></span>
       <button id="btn-menu" class="icon-btn" aria-label="Menu"><img alt="" data-icon="menu"></button>
     </div>
   </header>
@@ -67,10 +74,14 @@
 
 <!-- Title screen -->
 <div id="title" class="overlay show">
-  <button id="btn-sound" class="icon-btn" aria-label="Sound on — tap to mute"><img id="sound-img" alt="" data-icon="sound"></button>
+  
   <div class="panel">
+    <div class="mast"><span id="home-bloom"></span><button id="btn-sound" class="icon-btn" aria-label="Sound on — tap to mute"><img id="sound-img" alt="" data-icon="sound"></button></div>
     <svg class="logo" viewBox="0 0 280 56" role="img" aria-label="Clearbloom"><defs><linearGradient id="logoGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3a8df8"/><stop offset="14%" stop-color="#5e7ff7"/><stop offset="28%" stop-color="#8961f7"/><stop offset="42%" stop-color="#ad55f7"/><stop offset="56%" stop-color="#cc56db"/><stop offset="70%" stop-color="#ea5e9a"/><stop offset="84%" stop-color="#f965a2"/><stop offset="100%" stop-color="#e2488c"/></linearGradient></defs><text x="140" y="44" text-anchor="middle" font-family="'Baloo 2','Fredoka',system-ui,sans-serif" font-size="52" font-weight="800" letter-spacing="-1.04" fill="url(#logoGrad)">Clearbloom</text></svg>
     <p class="tag">Drag bright blocks. Fill rows. Earn gold stars.</p>
+    <button id="btn-play" class="btn big">Play</button>
+    <button id="btn-new" class="btn ghost hidden">New game</button>
+    <button id="btn-daily" class="btn daily"><img alt="" data-icon="star"> Daily challenge <small id="daily-date"></small></button>
     <div id="player-card">
       <span class="player-star"><img alt="" data-icon="star"></span>
       <div class="player-info">
@@ -94,9 +105,6 @@
       <span class="rank-text"><b id="rank-chip-main">Play to claim your rank!</b><span id="rank-chip-sub" class="small">Your first score lands here</span></span>
       <span class="rank-chev">›</span>
     </button>
-    <button id="btn-play" class="btn big">Play</button>
-    <button id="btn-new" class="btn ghost hidden">New game</button>
-    <button id="btn-daily" class="btn daily"><img alt="" data-icon="star"> Daily challenge <small id="daily-date"></small></button>
     <div class="title-nav">
       <button id="btn-boards" class="btn ghost">Leaderboards</button>
       <button id="btn-store" class="btn ghost">Store</button>
@@ -110,10 +118,16 @@
 
 <!-- Game over -->
 <div id="over" class="overlay">
-  <div class="panel">
+  <div class="panel scroll" role="dialog" aria-labelledby="over-heading">
+    <header class="sheet-head">
+      <span id="result-bloom"></span><h2 id="over-heading">Game over</h2>
+      <button id="x-over" class="panel-x" aria-label="Close results and go home">×</button>
+    </header>
+    <div class="sheet-body">
     <div id="ov-stars"><span><img alt="" data-icon="star"></span><span><img alt="" data-icon="star"></span><span><img alt="" data-icon="star"></span></div>
-    <h2>Game over</h2>
+    
     <p id="ov-why" class="reason-badge" role="status"></p>
+    <div id="ov-level" class="small hidden"></div>
     <div id="ov-date" class="small hidden"></div>
     <div id="ov-new" class="best-badge hidden"><img alt="" data-icon="star"><span>NEW BEST</span></div>
     <div class="final"><span class="label">SCORE</span><span id="ov-score">0</span></div>
@@ -124,20 +138,27 @@
     <button id="btn-again" class="btn big">Play again</button>
     <button id="btn-over-boards" class="btn ghost">Leaderboards</button>
     <button id="btn-home" class="btn ghost">Home</button>
+    </div>
   </div>
 </div>
 
 <!-- Pause menu (the hamburger is the single top-right control; Settings
      lives inside it now that the gear is gone) -->
 <div id="menu" class="overlay">
-  <div class="panel scroll">
-    <h2>Paused</h2>
+  <div class="panel scroll" role="dialog" aria-labelledby="menu-heading">
+    <header class="sheet-head">
+      <h2 id="menu-heading">Paused</h2>
+      <button id="x-menu" class="panel-x" aria-label="Resume game">×</button>
+    </header>
+    <div class="sheet-body">
+    
     <button id="btn-resume" class="btn big">Back</button>
     <button id="btn-restart" class="btn ghost">Restart game</button>
     <button id="btn-menu-settings" class="btn ghost">Settings</button>
     <button id="btn-menu-home" class="btn ghost">Main Menu</button>
     <button id="btn-log" class="btn ghost hidden">Show analytics log</button>
     <pre id="log" class="hidden"></pre>
+    </div>
   </div>
 </div>
 
@@ -145,8 +166,13 @@
      Guests see a clearly-labelled sample board; signed-in players see
      the live board. Nothing here is ever presented as real when it is not. -->
 <div id="boards" class="overlay">
-  <div class="panel scroll">
-    <h2>Leaderboards</h2>
+  <div class="panel scroll" role="dialog" aria-labelledby="boards-heading">
+    <header class="sheet-head">
+      <h2 id="boards-heading">Leaderboards</h2>
+      <button id="btn-boards-close" class="panel-x" aria-label="Close Leaderboards">×</button>
+    </header>
+    <div class="sheet-body">
+    
     <div class="board-tabs">
       <button id="board-tab-daily" class="btn ghost sm on">Daily</button>
       <button id="board-tab-weekly" class="btn ghost sm">Weekly</button>
@@ -167,7 +193,7 @@
       <span class="acct-label">Your friends</span>
       <p class="small">Enter a friend's code — you'll see who it is, then send a request. Or share your invite link — opening one shows who it's from before you add them.</p>
       <div class="acct-name-row">
-        <input id="friend-code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Friend code">
+        <input aria-label="Friend code" id="friend-code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Friend code">
         <button id="btn-add-friend" class="btn ghost sm">Add friend</button>
       </div>
       <p id="friend-add-msg" class="small"></p>
@@ -178,7 +204,7 @@
       </div>
       <div id="friend-list" class="friend-list"></div>
     </div>
-    <button id="btn-boards-close" class="btn big">Done</button>
+    </div>
   </div>
 </div>
 
@@ -186,11 +212,16 @@
      bought — no billing is wired up in v1 — so every product is labelled
      TEST and every tap answers honestly. No checkout, no charge, ever. -->
 <div id="store" class="overlay">
-  <div class="panel scroll">
-    <h2>Store</h2>
+  <div class="panel scroll" role="dialog" aria-labelledby="store-heading">
+    <header class="sheet-head">
+      <h2 id="store-heading">Store</h2>
+      <button id="btn-store-close" class="panel-x" aria-label="Close Store">×</button>
+    </header>
+    <div class="sheet-body">
+    
     <p class="small">Test products — purchases are not live yet, so nothing here can be bought or charged.</p>
     <div id="store-products" class="friend-list"></div>
-    <button id="btn-store-close" class="btn big">Done</button>
+    </div>
   </div>
 </div>
 
@@ -200,16 +231,22 @@
      nothing here claims an unlock that isn't real. Favorites (★) sit at
      the top for quick access; only unlocked packs can be favorited. -->
 <div id="skins" class="overlay">
-  <div class="panel scroll">
-    <h2>Skins</h2>
-    <p class="small">New looks for your blocks — same game, same pieces, just a different style. Unlock more by playing.</p>
+  <div class="panel scroll" role="dialog" aria-labelledby="skins-heading">
+    <header class="sheet-head">
+      <h2 id="skins-heading">Skins</h2>
+      <button id="btn-skins-close" class="panel-x" aria-label="Close Skins">×</button>
+    </header>
+    <div class="sheet-body">
+    
+    <p class="small">Same pieces, same odds. Clear lines with each skin to grow its badge on this device.</p>
+    <p class="badge-key">5 Sprout · 25 Bud · 100 Full bloom</p>
     <div id="skins-fav-wrap">
       <span class="acct-label">★ Favorites</span>
       <div id="skins-fav" class="friend-list"></div>
     </div>
     <span class="acct-label">All skins</span>
     <div id="skins-list" class="friend-list"></div>
-    <button id="btn-skins-close" class="btn big">Done</button>
+    </div>
   </div>
 </div>
 
@@ -217,44 +254,55 @@
      picked by the date. Finish one for a mission star, all three for a
      bonus star. Stars unlock the Construction Paper skin at 15. -->
 <div id="missions" class="overlay">
-  <div class="panel scroll">
-    <h2>Daily Missions</h2>
+  <div class="panel scroll" role="dialog" aria-labelledby="missions-heading">
+    <header class="sheet-head">
+      <h2 id="missions-heading">Daily Missions</h2>
+      <button id="btn-missions-close" class="panel-x" aria-label="Close Daily Missions">×</button>
+    </header>
+    <div class="sheet-body">
+    
     <p class="small">New missions every day — the same three for everyone. Finish a mission to earn a star; finish all three for a bonus star.</p>
     <p id="missions-stars" class="missions-stars"></p>
     <div id="missions-list" class="friend-list"></div>
     <p id="missions-streak" class="small"></p>
     <button id="btn-stats" class="btn ghost">Your stats</button>
-    <button id="btn-missions-close" class="btn big">Done</button>
+    </div>
   </div>
 </div>
 
 <!-- Stats (Update 4): lifetime numbers from the game's own stores —
      games, XP, bests, streaks and mission stars. All on-device. -->
 <div id="stats" class="overlay">
-  <div class="panel scroll">
-    <h2>Your Stats</h2>
+  <div class="panel scroll" role="dialog" aria-labelledby="stats-heading">
+    <header class="sheet-head">
+      <h2 id="stats-heading">Your Stats</h2>
+      <button id="btn-stats-close" class="panel-x" aria-label="Close Your Stats">×</button>
+    </header>
+    <div class="sheet-body">
+    
     <div id="stats-list" class="friend-list"></div>
-    <button id="btn-stats-close" class="btn big">Done</button>
+    </div>
   </div>
 </div>
 
 <!-- Friends — account & sign-in (Update 3). Guests play everything except social;
      sign-in is optional and never required to play. -->
 <div id="account" class="overlay">
-  <div class="panel friends-panel">
-    <div class="friends-header">
+  <div class="panel friends-panel" role="dialog" aria-label="Friends">
+    <div class="friends-header sheet-head">
       <span id="acct-own-avatar" class="friend-avatar own-avatar hidden" aria-hidden="true">?</span>
       <h2>Friends</h2>
       <button id="btn-acct-x" class="panel-x" type="button" aria-label="Close Friends">×</button>
     </div>
-    <div id="acct-scroll" class="friends-scroll">
+    <div id="acct-scroll" class="friends-scroll sheet-body">
+    <section><h3>Your profile</h3>
     <div id="acct-signin">
       <p id="acct-signed-in" class="small hidden"></p>
       <button id="btn-sign-google" class="btn ghost">Sign in with Google</button>
       <button id="btn-sign-facebook" class="btn ghost">Sign in with Facebook</button>
       <div id="acct-email">
-        <input id="acct-email-input" type="email" autocomplete="email" placeholder="Email">
-        <input id="acct-password-input" type="password" autocomplete="current-password" placeholder="Password">
+        <input aria-label="Email" id="acct-email-input" type="email" autocomplete="email" placeholder="Email">
+        <input aria-label="Password" id="acct-password-input" type="password" autocomplete="current-password" placeholder="Password">
         <div class="acct-name-row">
           <button id="btn-sign-email" class="btn ghost sm">Sign in with email</button>
           <button id="btn-signup-email" class="btn ghost sm">Create account</button>
@@ -270,6 +318,8 @@
       <button id="btn-name-save" class="btn ghost sm">Save</button>
     </div>
     <p class="small">Shown on leaderboards. 2–16 letters, no links — a filter catches common bad words.</p>
+    </section>
+    <section><h3>Connect</h3>
     <div class="acct-row">
       <div class="acct-info">
         <span class="acct-label">Your friend code</span>
@@ -294,25 +344,37 @@
     <span class="acct-label">Add a friend</span>
     <p class="small">Enter a friend's code — you'll see who it is, then send a friend request.</p>
     <div class="acct-name-row">
-      <input id="acct-friend-code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Friend code">
+      <input aria-label="Friend code" id="acct-friend-code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Friend code">
       <button id="btn-acct-add-friend" class="btn ghost sm">Add friend</button>
     </div>
     <p id="acct-friend-add-msg" class="small"></p>
     <div id="acct-friend-preview" class="friend-preview hidden"></div>
+    </section>
+    <section><h3>Requests</h3>
     <div id="acct-friend-requests" class="friend-list"></div>
+    </section>
+    <section><h3>My friends</h3>
     <div id="acct-friend-list" class="friend-list"></div>
+    </section>
+    <section><h3>Challenges</h3><p class="small">Play the same pieces for 48 hours. Your best score counts.</p><div id="acct-challenges" class="friend-list"></div></section>
+    <section><h3>Visibility</h3>
     <label class="toggle"><span>Hide me from global leaderboards</span><input type="checkbox" id="set-hide-global"></label>
     <p class="small" id="hide-global-note">This applies to scores you've already posted on the daily and weekly boards, not just new ones — and turning it off makes those posted scores visible again. You can always see your own scores.</p>
     <p class="small">Signing in saves your progress to your account so it follows you to a new device. Guests keep everything on this device only.</p>
-    <button id="btn-acct-close" class="btn big">Done</button>
+    </section>
     </div>
   </div>
 </div>
 
 <!-- Settings -->
 <div id="settings" class="overlay">
-  <div class="panel scroll">
-    <h2>Settings</h2>
+  <div class="panel scroll" role="dialog" aria-labelledby="settings-heading">
+    <header class="sheet-head">
+      <h2 id="settings-heading">Settings</h2>
+      <button id="btn-set-close" class="panel-x" aria-label="Close Settings">×</button>
+    </header>
+    <div class="sheet-body">
+    
     <label class="toggle"><span>Music</span><input type="checkbox" id="set-music"></label>
     <label class="toggle"><span>Sound effects</span><input type="checkbox" id="set-sfx"></label>
     <label class="toggle"><span>Vibration<br><small id="set-haptics-note">Buzzes when you place pieces and clear lines, where this device supports it.</small></span><input type="checkbox" id="set-haptics"></label>
@@ -324,17 +386,23 @@
     <p class="privacy">Privacy: Clearbloom stores your display name, friend code, a safe Google profile-photo link when available, scores and progress so leaderboards and friends work. Nothing else is collected, nothing is sold, and no ads use your data. Signing out keeps everything on this device. Deleting your account deletes your profile, scores, and friend requests from the server and clears your progress on this device; challenges are scrubbed (your name and scores removed), not deleted. See the full privacy policy for details.</p>
     <p class="privacy-link"><a href="privacy.html" target="_blank" rel="noopener">Read the full privacy policy</a></p>
     <button id="btn-delete-account" class="btn danger">Delete account…</button>
-    <button id="btn-set-close" class="btn big">Done</button>
+    </div>
   </div>
 </div>
 
 <!-- First-time power-up explainer card -->
 <div id="pu-first" class="overlay">
-  <div class="panel">
+  <div class="panel scroll" role="dialog" aria-labelledby="pu-first-heading">
+    <header class="sheet-head">
+      <h2 id="pu-first-heading">Power-ups!</h2>
+      <button id="x-pu-first" class="panel-x" aria-label="Close Power-ups!">×</button>
+    </header>
+    <div class="sheet-body">
     <div class="pu-first-star"><img alt="" data-icon="star"></div>
-    <h2>Power-ups!</h2>
-    <p>Clear 3 lines at once or every 10 lines to earn power-ups. Charges never expire — they stay until you use them. If you run out of moves, a held power-up saves you automatically.</p>
+    
+    <p>Clear 3 lines at once or every 10 lines to earn power-ups. Charges last for this game, even if you pause and return. If you run out of moves, the game tries your available tools. A Time Star can save you when time runs out.</p>
     <button id="btn-pu-first" class="btn big">Got it!</button>
+    </div>
   </div>
 </div>
 
@@ -342,7 +410,7 @@
      over the score row (never the board); input locked to the one scripted
      move per step; a wrong drop snaps back. -->
 <div id="tut" class="tut">
-  <div id="tut-caption"><div class="tut-cap-main"><div id="tut-dots"><i></i><i></i><i></i><i></i><i></i></div><span id="tut-text"></span></div><button id="tut-skip" class="btn ghost">Skip</button></div>
+  <div id="tut-caption"><div class="tut-cap-main"><div id="tut-dots"><i></i><i></i><i></i><i></i><i></i></div><span id="tut-text"></span></div><button id="tut-skip" class="btn ghost" aria-label="Skip tutorial">× Skip</button></div>
   <div id="tut-hand" class="tut-hand"><img alt="" data-icon="tap"></div>
   <div id="tut-arrow" class="tut-arrow hidden">▼</div>
   <div id="tut-done" class="tut-done hidden"><img alt="" data-icon="star"><span>Nice! You're ready.</span></div>
@@ -364,8 +432,13 @@
      first — nobody is added until the player taps Add friend. Guests get
      the sign-in prompt instead of an inert add. -->
 <div id="invite" class="overlay">
-  <div class="panel">
-    <h2>Friend invite</h2>
+  <div class="panel scroll" role="dialog" aria-labelledby="invite-heading">
+    <header class="sheet-head">
+      <h2 id="invite-heading">Friend invite</h2>
+      <button id="x-invite" class="panel-x" aria-label="Decline invite">×</button>
+    </header>
+    <div class="sheet-body">
+    
     <p id="invite-msg" class="small"></p>
     <div class="friend-preview">
       <div class="friend-preview-inner"><span class="friend-avatar" id="invite-avatar">?</span><span class="friend-preview-name" id="invite-name">Friend</span><span class="friend-code-sm" id="invite-code"></span></div>
@@ -373,20 +446,26 @@
     <button id="btn-invite-accept" class="btn big">Add friend</button>
     <button id="btn-invite-signin" class="btn big hidden">Sign in to add friend</button>
     <button id="btn-invite-decline" class="btn ghost">Not now</button>
+    </div>
   </div>
 </div>
 
 <!-- How the game works: the canonical RULES_TEXT from js/difficulty.js,
      rendered by main.js — one source of truth, shown in Settings. -->
 <div id="rules" class="overlay">
-  <div class="panel scroll">
-    <h2>How the game works</h2>
+  <div class="panel scroll" role="dialog" aria-labelledby="rules-heading">
+    <header class="sheet-head">
+      <h2 id="rules-heading">How the game works</h2>
+      <button id="btn-rules-close" class="panel-x" aria-label="Close How the game works">×</button>
+    </header>
+    <div class="sheet-body">
+    
     <div id="rules-list"></div>
-    <button id="btn-rules-close" class="btn big">Done</button>
+    </div>
   </div>
 </div>
 
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
-// Clearbloom sprites: a premium classroom look rendered as PRE-RENDERED 2D
+// Clearbloom sprites: a glossy garden look rendered as PRE-RENDERED 2D
 // sprites in the existing 2D canvas. No real-time 3D engine (60fps on
 // mid-range phones, small download). Every block colour is drawn ONCE at
 // load into an offscreen canvas (256 px — about 3x a phone cell — and
 // downscaled, so it stays crisp at 2x/3x DPR), with candy-3D lighting baked
 // in: specular highlight, bevel, soft inner shadow, grounded drop shadow.
-// The board well and the paper background are also pre-rendered once
+// The board well and the garden background are also pre-rendered once
 // (regenerated only on resize). UI icons are drawn the same way — glossy
 // 3D-style rendered icons, never emoji or flat SVG. Total added art: a few
 // offscreen canvases in memory, zero image files.
@@ -272,8 +272,8 @@ function renderConfettiSprite(color) {
 // Keep the old petal name as an alias: clear bursts still use it.
 function renderPetalSprite(color) { return renderStarSprite(color); }
 
-// ---- Board sprite (regenerated on resize): premium wooden tray ----
-// Warm wood frame with grain, depth + inner shadow; empty cells are softly
+// ---- Board sprite (regenerated on resize): glazed garden tray ----
+// Mint frame with marbling, depth + inner shadow; empty cells are softly
 // recessed paper wells. Gold stars at the corners instead of leaves.
 function renderBoardSprite(size, cell) {
   const SS = 2;
@@ -282,14 +282,14 @@ function renderBoardSprite(size, cell) {
   cv.width = cv.height = W * SS;
   const c = cv.getContext('2d');
   c.scale(SS, SS);
-  // Wooden frame: warm gradient + grain lines + soft outer glow.
+  // Enamel frame: warm gradient + grain lines + soft outer glow.
   c.save();
   c.shadowColor = 'rgba(120,60,0,0.35)'; c.shadowBlur = 16;
   const frame = c.createLinearGradient(0, 0, W, W);
-  frame.addColorStop(0, '#e0a55c'); frame.addColorStop(0.5, '#c07f35'); frame.addColorStop(1, '#96601f');
+  frame.addColorStop(0, '#94e2cd'); frame.addColorStop(0.5, '#429e91'); frame.addColorStop(1, '#255767');
   c.fillStyle = frame; rr(c, 4, 4, W - 8, W - 8, 26); c.fill();
   c.restore();
-  // Wood grain: a few soft darker arcs across the frame.
+  // Marbling: a few soft darker arcs across the frame.
   c.save();
   rr(c, 4, 4, W - 8, W - 8, 26); c.clip();
   c.strokeStyle = 'rgba(120,60,0,0.18)'; c.lineWidth = 2;
@@ -300,7 +300,7 @@ function renderBoardSprite(size, cell) {
     c.stroke();
   }
   // Frame bevel: light top edge, dark bottom edge.
-  c.strokeStyle = 'rgba(255,220,160,0.6)'; c.lineWidth = 3;
+  c.strokeStyle = 'rgba(236,255,245,0.75)'; c.lineWidth = 3;
   rr(c, 6, 6, W - 12, W - 12, 24); c.stroke();
   c.restore();
   // Gold stars on the frame corners.
@@ -315,7 +315,7 @@ function renderBoardSprite(size, cell) {
   // Well: warm paper with edge darkening (inner shadow feel).
   const bx = pad, by = pad;
   const well = c.createLinearGradient(0, by, 0, by + size);
-  well.addColorStop(0, '#fff6da'); well.addColorStop(1, '#f7e3ae');
+  well.addColorStop(0, '#fffbef'); well.addColorStop(1, '#f0d2c6');
   c.fillStyle = well; rr(c, bx, by, size, size, 16); c.fill();
   c.save(); rr(c, bx, by, size, size, 16); c.clip();
   const edge = (x0, y0, x1, y1) => {
@@ -328,7 +328,7 @@ function renderBoardSprite(size, cell) {
   // Recessed empty cells: soft inset wells.
   for (let r = 0; r < 8; r++) for (let col = 0; col < 8; col++) {
     const x = bx + col * cell + cell * 0.06, y = by + r * cell + cell * 0.06, s = cell * 0.88;
-    c.fillStyle = (r + col) % 2 ? '#eedcae' : '#f2e2b6';
+    c.fillStyle = (r + col) % 2 ? '#eacfc3' : '#f3dbcd';
     rr(c, x, y, s, s, cell * 0.2); c.fill();
     c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1.5;
     c.beginPath(); c.moveTo(x + 4, y + s - 2); c.lineTo(x + s - 4, y + s - 2); c.stroke();
@@ -339,54 +339,21 @@ function renderBoardSprite(size, cell) {
   return cv;
 }
 
-// ---- Paper background sprite (regenerated on resize): bright, rich
-// gradient with a soft paper/felt texture and floating chalk doodles
-// (stars, squiggles, crayon strokes). NOT a classroom scene — a calm
-// backdrop so the premium board stands out. Drawn as one blit per frame.
+// Transparent garden edge decoration lets the page gradient continue through
+// the stage. This layer is cached per size, including the satin tray wells.
 function renderBackground(w, h) {
   const cv = document.createElement('canvas');
   cv.width = Math.max(2, Math.round(w)); cv.height = Math.max(2, Math.round(h));
   const c = cv.getContext('2d');
-  const rng = mulberry32(20261111); // same backdrop every time
-  const g = c.createLinearGradient(0, 0, w * 0.4, h);
-  g.addColorStop(0, '#fff8e0'); g.addColorStop(0.5, '#ffedb8'); g.addColorStop(1, '#ffd9c2');
-  c.fillStyle = g; c.fillRect(0, 0, w, h);
-  // Soft paper texture: tiny low-alpha dots.
-  for (let i = 0; i < 900; i++) {
-    c.fillStyle = rng() < 0.5 ? 'rgba(150,100,30,0.05)' : 'rgba(255,255,255,0.09)';
-    c.fillRect(rng() * w, rng() * h, 1.6, 1.6);
+  const rng = mulberry32(20261111);
+  for (let i = 0; i < 32; i++) {
+    const x = (i % 2 ? .83 : 0) * w + rng() * w * .17;
+    const y = rng() * h;
+    c.fillStyle = i % 3 ? '#49897922' : '#e0688c29';
+    c.beginPath();
+    c.ellipse(x, y, 5 + rng() * 6, 15 + rng() * 9, rng() * Math.PI, 0, Math.PI * 2);
+    c.fill();
   }
-  // Warm sunlight glow, upper left.
-  const sun = c.createRadialGradient(w * 0.15, h * 0.06, 4, w * 0.15, h * 0.06, w * 0.45);
-  sun.addColorStop(0, 'rgba(255,240,180,0.5)');
-  sun.addColorStop(1, 'rgba(255,240,180,0)');
-  c.fillStyle = sun; c.fillRect(0, 0, w, h);
-  // Floating chalk doodles: stars, squiggles, crayon strokes (soft, pale).
-  const doodleCols = ['#ff8a1e', '#2f8cff', '#9b4dff', '#ff5da2', '#2fd65a', '#ff4d4d'];
-  for (let i = 0; i < 14; i++) {
-    const x = rng() * w, y = rng() * h, col = doodleCols[Math.floor(rng() * doodleCols.length)];
-    c.strokeStyle = col; c.fillStyle = col; c.globalAlpha = 0.1 + rng() * 0.08;
-    c.lineWidth = 3; c.lineCap = 'round';
-    const kind = Math.floor(rng() * 3);
-    if (kind === 0) { // chalk star outline
-      starPath(c, x, y, 10 + rng() * 10, 5 + rng() * 5);
-      c.stroke();
-    } else if (kind === 1) { // squiggle
-      c.beginPath(); c.moveTo(x - 18, y);
-      c.bezierCurveTo(x - 6, y - 14, x + 6, y + 14, x + 18, y);
-      c.stroke();
-    } else { // crayon stroke
-      c.beginPath(); c.moveTo(x - 16, y + 6 - rng() * 12);
-      c.lineTo(x + 16, y - 6 + rng() * 12);
-      c.lineWidth = 6; c.stroke();
-    }
-  }
-  c.globalAlpha = 1;
-  // Gentle vignette so the board stands out.
-  const v = c.createRadialGradient(w / 2, h * 0.45, Math.min(w, h) * 0.35, w / 2, h * 0.45, Math.max(w, h) * 0.75);
-  v.addColorStop(0, 'rgba(255,255,255,0)');
-  v.addColorStop(1, 'rgba(150,80,0,0.14)');
-  c.fillStyle = v; c.fillRect(0, 0, w, h);
   return cv;
 }
 
@@ -679,7 +646,8 @@ function renderNumeralCanvas(digit, pal) {
   sg.addColorStop(0.65, 'rgba(255,255,255,0.13)');
   sg.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = sg;
-  c.fillRect(0, y - fs - 12, cv.width, fs * 0.32);
+  // Cover the full alpha ramp. Cropping it while still opaque cuts a line across the face.
+  c.fillRect(0, 0, cv.width, cv.height);
   c.restore();
   return cv;
 }
